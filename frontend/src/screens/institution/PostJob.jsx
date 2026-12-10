@@ -14,6 +14,7 @@ export default function InstitutionPostJob() {
     state: "",
     pinCode: "",
     salaryRange: "",
+    experienceRequired: "",
     startDate: "",
     deadline: "",
     employmentType: "full-time",
@@ -269,7 +270,18 @@ export default function InstitutionPostJob() {
                 type="text"
                 value={formData.salaryRange}
                 onChange={(e) => handleChange("salaryRange", e.target.value)}
-                placeholder="e.g., $40,000 - $60,000 USD"
+                placeholder="e.g., ₹40,000 - ₹60,000"
+                className="form-control"
+              />
+            </div>
+
+            <div>
+              <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '600' }}>Years Experience Required</label>
+              <input
+                type="text"
+                value={formData.experienceRequired}
+                onChange={(e) => handleChange("experienceRequired", e.target.value)}
+                placeholder="e.g., 2-5 years"
                 className="form-control"
               />
             </div>

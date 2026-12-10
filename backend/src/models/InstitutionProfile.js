@@ -43,6 +43,8 @@ const institutionProfileSchema = new mongoose.Schema({
   status: {
     type: String,
     enum: ["active", "inactive"],
+    lowercase: true,
+    trim: true,
     default: "active",
   },
   verificationDocs: [String],

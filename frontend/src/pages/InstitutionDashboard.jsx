@@ -1,7 +1,7 @@
 //   import { useState, useEffect } from "react"
 // import { Link, useNavigate } from "react-router-dom"
 // import { LogOut, Plus, Users, TrendingUp, BarChart3, Upload, Edit, Trash2, Video } from "lucide-react"
-// import { logout } from "../lib/auth"
+// import { logout, getAuthToken, refreshAccessToken } from "../lib/auth"
 // import Logo from "../components/Logo"
 // import InterviewList from "../components/InterviewList"
 
@@ -1075,7 +1075,7 @@
 import { useState, useEffect } from "react"
 import { Link, useNavigate } from "react-router-dom"
 import { LogOut, Plus, Users, TrendingUp, BarChart3, Upload, Edit, Trash2, Video } from "lucide-react"
-import { logout } from "../lib/auth"
+import { logout, getAuthToken, refreshAccessToken } from "../lib/auth"
 import Logo from "../components/Logo"
 import InterviewList from "../components/InterviewList"
 
@@ -1250,6 +1250,30 @@ export default function InstitutionDashboard() {
     }
   }
 
+  const authFetch = async (url, options = {}) => {
+    let activeToken = getAuthToken() || token
+    let response = await fetch(url, {
+      ...options,
+      headers: {
+        ...(options.headers || {}),
+        Authorization: `Bearer ${activeToken}`,
+      },
+    })
+    if (response.status === 401 || response.status === 403) {
+      const refreshed = await refreshAccessToken()
+      if (refreshed) {
+        response = await fetch(url, {
+          ...options,
+          headers: {
+            ...(options.headers || {}),
+            Authorization: `Bearer ${refreshed}`,
+          },
+        })
+      }
+    }
+    return response
+  }
+
   // Handle set/toggle institution active/not-active status
   const handleToggleInstitutionStatus = async (requestedStatus) => {
     const currentStatus = profile?.status === "inactive" ? "inactive" : "active"
@@ -1261,21 +1285,18 @@ export default function InstitutionDashboard() {
           : "active"
     if (nextStatus === currentStatus) return
     try {
-      const response = await fetch(`${API_URL}/profile/institution/status`, {
+      const response = await authFetch(`${API_URL}/profile/institution/status`, {
         method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: nextStatus }),
       })
-      if (!response.ok) throw new Error("Failed to update status")
-      const data = await response.json()
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(data.message || "Failed to update status")
       setProfile((prev) => ({ ...(prev || {}), status: data.status || nextStatus }))
       alert(`Institution status updated to: ${nextStatus === "active" ? "Active" : "Not Active"}`)
     } catch (error) {
       console.error("Failed to toggle institution status:", error)
-      alert("Failed to update institution status")
+      alert(error.message || "Failed to update institution status")
     }
   }
 
@@ -1304,7 +1325,7 @@ export default function InstitutionDashboard() {
 
   // Handle set/toggle job active/not-active status
   const handleToggleJobStatus = async (job, requestedStatus) => {
-    const currentStatus = job.status === "active" ? "active" : "inactive"
+    const currentStatus = String(job.status || "active").trim().toLowerCase() === "active" ? "active" : "inactive"
     const nextStatus =
       requestedStatus === "active" || requestedStatus === "inactive"
         ? requestedStatus
@@ -1313,19 +1334,18 @@ export default function InstitutionDashboard() {
           : "active"
     if (nextStatus === currentStatus) return
     try {
-      const response = await fetch(`${API_URL}/jobs/${job.id}`, {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
+      const response = await authFetch(`${API_URL}/jobs/${job.id}/status`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: nextStatus }),
       })
-      if (!response.ok) throw new Error("Failed to update job status")
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(data.message || "Failed to update job status")
+      setJobs((prev) => prev.map((j) => (j.id === job.id ? { ...j, status: data.status || nextStatus } : j)))
       fetchInstitutionJobs()
     } catch (error) {
       console.error("Failed to toggle job status:", error)
-      alert("Failed to update job status")
+      alert(error.message || "Failed to update job status")
     }
   }
 

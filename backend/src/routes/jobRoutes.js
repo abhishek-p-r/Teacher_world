@@ -33,6 +33,7 @@ router.get("/", jobController.getJobs);
 router.get("/nearby", authenticateToken, jobController.nearbyJobs);
 router.get("/institution/jobs", authenticateToken, jobController.getJobsByInstitution);
 router.get("/:id", jobController.getJobById);
+router.patch("/:id/status", authenticateToken, jobController.updateJobStatus);
 router.put("/:id", authenticateToken, jobController.updateJob);
 router.delete("/:id", authenticateToken, jobController.deleteJob);
 

@@ -79,6 +79,8 @@ const jobSchema = new mongoose.Schema({
   status: {
     type: String,
     enum: ["active", "inactive", "closed", "archived"],
+    lowercase: true,
+    trim: true,
     default: "active",
   },
 

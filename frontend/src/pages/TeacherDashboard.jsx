@@ -1064,15 +1064,18 @@ export default function TeacherDashboard() {
                         const isJobActive =
                           job.canApply !== undefined
                             ? job.canApply
-                            : job.status === "active" && job.institutionId?.status !== "inactive"
+                            : String(job.status || "active").trim().toLowerCase() === "active" &&
+                              String(job.institutionId?.status || "active").trim().toLowerCase() !== "inactive"
                         const salaryDisplay =
                           job.salaryRange ||
-                          (job.salary?.min ? `₹${job.salary.min}${job.salary.max ? ` - ₹${job.salary.max}` : ""}` : "")
-                        const rawExp = job.experienceRequired ?? job.minExperience
+                          (typeof job.salary === "string" && job.salary.trim() ? job.salary.trim() : "") ||
+                          (job.salary?.min ? `₹${job.salary.min}${job.salary.max ? ` - ₹${job.salary.max}` : ""}` : "") ||
+                          "Salary not specified"
+                        const rawExp = job.experienceRequired ?? job.minExperience ?? job.experience
                         const expDisplay =
                           rawExp !== undefined && rawExp !== null && String(rawExp).trim() !== ""
-                            ? (/year|yr/i.test(String(rawExp)) ? String(rawExp) : `${rawExp} years`)
-                            : ""
+                            ? (/year|yr|fresher/i.test(String(rawExp)) ? String(rawExp) : `${rawExp} years`)
+                            : "Experience not specified"
 
                         return (
                         <div key={job._id} className="card" style={{ background: "white" }}>
@@ -1085,8 +1088,8 @@ export default function TeacherDashboard() {
                             </div>
                             <span
                               style={{
-                                background: isJobActive ? "#dcfce7" : "#f1f5f9",
-                                color: isJobActive ? "#166534" : "#64748b",
+                                background: isJobActive ? "#dcfce7" : "#fee2e2",
+                                color: isJobActive ? "#166534" : "#991b1b",
                                 padding: "0.25rem 0.6rem",
                                 borderRadius: "9999px",
                                 fontSize: "0.75rem",
@@ -1094,27 +1097,27 @@ export default function TeacherDashboard() {
                                 whiteSpace: "nowrap",
                               }}
                             >
-                              {isJobActive ? "Active" : "Not Active"}
+                              {isJobActive ? "✓ Active" : "⏸ Not Active"}
                             </span>
                           </div>
-                          <div style={{ display: "flex", gap: "1rem", marginBottom: "1rem", flexWrap: "wrap" }}>
+                          <div style={{ display: "flex", gap: "0.75rem", marginBottom: "1rem", flexWrap: "wrap", alignItems: "center" }}>
                             <span
                               style={{
                                 display: "flex",
                                 alignItems: "center",
-                                gap: "0.5rem",
+                                gap: "0.35rem",
                                 color: "#666",
                                 fontSize: "0.875rem",
                               }}
                             >
                               <MapPin size={16} /> {job.location || job.city || "Location TBD"}
                             </span>
-                            {salaryDisplay && (
-                              <span style={{ color: "#666", fontSize: "0.875rem" }}>💰 {salaryDisplay}</span>
-                            )}
-                            {expDisplay && (
-                              <span style={{ color: "#666", fontSize: "0.875rem" }}>⏱️ {expDisplay}</span>
-                            )}
+                            <span style={{ color: "#1e293b", background: "#f1f5f9", padding: "0.2rem 0.5rem", borderRadius: "6px", fontSize: "0.85rem" }}>
+                              💰 {salaryDisplay}
+                            </span>
+                            <span style={{ color: "#1e293b", background: "#f1f5f9", padding: "0.2rem 0.5rem", borderRadius: "6px", fontSize: "0.85rem" }}>
+                              ⏱️ {expDisplay}
+                            </span>
                             {job.distance && (
                               <span style={{ color: "#666", fontSize: "0.875rem" }}>📍 {job.distance}</span>
                             )}

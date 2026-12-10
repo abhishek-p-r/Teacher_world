@@ -31,6 +31,61 @@ const normalizeEnumValue = (value, fallback) => {
   return String(value).trim().toLowerCase()
 }
 
+const normalizeSalaryInput = (body = {}) => {
+  if (body.salaryRange !== undefined && body.salaryRange !== null && String(body.salaryRange).trim() !== '') {
+    return String(body.salaryRange).trim()
+  }
+  if (typeof body.salary === 'string' && body.salary.trim() !== '') {
+    return body.salary.trim()
+  }
+  if (body.salary && typeof body.salary === 'object') {
+    const min = body.salary.min
+    const max = body.salary.max
+    const currency = body.salary.currency || '₹'
+    if (min !== undefined && min !== null && String(min).trim() !== '') {
+      return max !== undefined && max !== null && String(max).trim() !== ''
+        ? `${currency}${min} - ${currency}${max}`
+        : `${currency}${min}`
+    }
+  }
+  if (body.minSalary !== undefined && body.minSalary !== null && String(body.minSalary).trim() !== '') {
+    return body.maxSalary !== undefined && body.maxSalary !== null && String(body.maxSalary).trim() !== ''
+      ? `₹${body.minSalary} - ₹${body.maxSalary}`
+      : `₹${body.minSalary}`
+  }
+  return body.salaryRange !== undefined ? String(body.salaryRange || '').trim() : undefined
+}
+
+const normalizeExperienceInput = (body = {}) => {
+  const raw =
+    body.experienceRequired ??
+    body.minExperience ??
+    body.experience ??
+    body.yearsOfExperience
+  if (raw === undefined) return undefined
+  if (raw === null) return ''
+  const trimmed = String(raw).trim()
+  if (!trimmed) return ''
+  return /year|yr|fresher/i.test(trimmed) ? trimmed : `${trimmed} years`
+}
+
+const enrichJobFields = (rawJob) => {
+  const obj = typeof rawJob.toObject === 'function' ? rawJob.toObject() : { ...rawJob }
+  const normalizedSalary = normalizeSalaryInput(obj)
+  if (normalizedSalary) obj.salaryRange = normalizedSalary
+  const normalizedExp = normalizeExperienceInput(obj)
+  if (normalizedExp) obj.experienceRequired = normalizedExp
+
+  const jobStatus = String(obj.status || 'active').trim().toLowerCase()
+  const instStatus = String(obj.institutionId?.status || 'active').trim().toLowerCase()
+  const isInstitutionActive = instStatus !== 'inactive'
+  const isJobActive = jobStatus === 'active'
+  obj.status = jobStatus
+  obj.canApply = isInstitutionActive && isJobActive
+  obj.effectiveStatus = obj.canApply ? 'active' : 'inactive'
+  return obj
+}
+
 async function geocodeFromAddressServer(pinCode, city, state) {
   let timer
   try {
@@ -139,6 +194,9 @@ exports.createJob = async (req, res) => {
         ? "inactive"
         : "active"
 
+    const normalizedSalary = normalizeSalaryInput(req.body)
+    const normalizedExp = normalizeExperienceInput(req.body)
+
     const jobData = {
       institutionId,
       title: String(title).trim(),
@@ -148,9 +206,9 @@ exports.createJob = async (req, res) => {
       responsibilities: normalizeStringList(responsibilities),
       requirements: normalizeStringList(requirements),
       benefits: normalizeStringList(benefits),
-      experienceRequired,
+      experienceRequired: normalizedExp !== undefined ? normalizedExp : (experienceRequired || ""),
       jobType: normalizeEnumValue(jobType, "full-time"),
-      salaryRange,
+      salaryRange: normalizedSalary !== undefined ? normalizedSalary : (salaryRange || ""),
       city,
       state,
       location,
@@ -235,14 +293,7 @@ exports.getJobs = async (req, res) => {
 
     const jobs = rawJobs
       .filter((job) => Boolean(job.institutionId))
-      .map((job) => {
-        const obj = job.toObject()
-        const isInstitutionActive = obj.institutionId?.status !== "inactive"
-        const isJobActive = obj.status === "active"
-        obj.canApply = isInstitutionActive && isJobActive
-        obj.effectiveStatus = obj.canApply ? "active" : "inactive"
-        return obj
-      })
+      .map((job) => enrichJobFields(job))
 
     const total = await Job.countDocuments(filter)
 
@@ -267,11 +318,7 @@ exports.getJobById = async (req, res) => {
     job.viewCount += 1
     await job.save()
 
-    const obj = job.toObject()
-    const isInstitutionActive = obj.institutionId?.status !== "inactive"
-    const isJobActive = obj.status === "active"
-    obj.canApply = isInstitutionActive && isJobActive
-    obj.effectiveStatus = obj.canApply ? "active" : "inactive"
+    const obj = enrichJobFields(job)
 
     res.json(obj)
   } catch (error) {
@@ -308,14 +355,7 @@ exports.nearbyJobs = async (req, res) => {
 
     const jobs = rawJobs
       .filter((job) => Boolean(job.institutionId))
-      .map((job) => {
-        const obj = job.toObject()
-        const isInstitutionActive = obj.institutionId?.status !== "inactive"
-        const isJobActive = obj.status === "active"
-        obj.canApply = isInstitutionActive && isJobActive
-        obj.effectiveStatus = obj.canApply ? "active" : "inactive"
-        return obj
-      })
+      .map((job) => enrichJobFields(job))
 
     console.log(`[NEARBY-JOBS] Found ${jobs.length} nearby jobs`)
 
@@ -350,12 +390,15 @@ exports.updateJob = async (req, res) => {
       latitude,
       longitude,
     } = req.body
-    const institutionId = req.user.institutionProfileId
+    const institutionIds = [req.user.institutionProfileId, req.user.userId].filter(Boolean)
 
-    const job = await Job.findOne({ _id: req.params.id, institutionId })
+    const job = await Job.findOne({ _id: req.params.id, institutionId: { $in: institutionIds } })
     if (!job) {
       return res.status(404).json({ message: "Job not found or not owned by institution" })
     }
+
+    const normalizedSalary = normalizeSalaryInput(req.body)
+    const normalizedExp = normalizeExperienceInput(req.body)
 
     // Update fields
     if (title !== undefined) job.title = String(title).trim()
@@ -365,9 +408,9 @@ exports.updateJob = async (req, res) => {
     if (responsibilities !== undefined) job.responsibilities = normalizeStringList(responsibilities)
     if (requirements !== undefined) job.requirements = normalizeStringList(requirements)
     if (benefits !== undefined) job.benefits = normalizeStringList(benefits)
-    if (experienceRequired !== undefined) job.experienceRequired = experienceRequired
+    if (normalizedExp !== undefined) job.experienceRequired = normalizedExp
     if (jobType !== undefined) job.jobType = normalizeEnumValue(jobType, job.jobType || "full-time")
-    if (salaryRange !== undefined) job.salaryRange = salaryRange
+    if (normalizedSalary !== undefined) job.salaryRange = normalizedSalary
     if (city !== undefined) job.city = city
     if (state !== undefined) job.state = state
     if (location !== undefined) job.location = location
@@ -396,8 +439,8 @@ exports.updateJob = async (req, res) => {
       }
     }
 
-    await job.save()
-    res.json({ message: "Job updated", job })
+    await job.save({ validateModifiedOnly: true })
+    res.json({ message: "Job updated", job: enrichJobFields(job) })
   } catch (error) {
     console.error("[UPDATE-JOB] Error:", error.message)
     const status = error.name === "ValidationError" || error.name === "CastError" ? 400 : 500
@@ -405,28 +448,60 @@ exports.updateJob = async (req, res) => {
   }
 }
 
+exports.updateJobStatus = async (req, res) => {
+  try {
+    const rawStatus = String(req.body?.status || "").trim().toLowerCase()
+    const normalizedStatus = rawStatus === "not-active" ? "inactive" : rawStatus
+    if (!["active", "inactive", "closed", "archived"].includes(normalizedStatus)) {
+      return res.status(400).json({ message: "Status must be 'active' or 'inactive'" })
+    }
+
+    const institutionIds = [req.user.institutionProfileId, req.user.userId].filter(Boolean)
+    const job = await Job.findOneAndUpdate(
+      { _id: req.params.id, institutionId: { $in: institutionIds } },
+      { status: normalizedStatus },
+      { new: true }
+    )
+
+    if (!job) {
+      return res.status(404).json({ message: "Job not found or not owned by institution" })
+    }
+
+    res.json({
+      success: true,
+      message: `Job status updated to ${normalizedStatus === "active" ? "Active" : "Not Active"}`,
+      status: job.status,
+      job: enrichJobFields(job),
+    })
+  } catch (error) {
+    console.error("[UPDATE-JOB-STATUS] Error:", error.message)
+    res.status(500).json({ message: error.message })
+  }
+}
+
 exports.getJobsByInstitution = async (req, res) => {
   try {
-    const institutionId = req.user.institutionProfileId // Set from middleware
+    const institutionIds = [req.user.institutionProfileId, req.user.userId].filter(Boolean)
 
-    const jobs = await Job.find({ institutionId }).sort({ createdAt: -1 })
+    const jobs = await Job.find({ institutionId: { $in: institutionIds } }).sort({ createdAt: -1 })
 
     // Get application counts for each job
     const jobsWithApplications = await Promise.all(
       jobs.map(async (job) => {
         const applicationCount = await Application.countDocuments({ jobId: job._id })
+        const enriched = enrichJobFields(job)
         return {
           id: job._id,
           title: job.title,
           applications: applicationCount,
-          status: job.status,
-          posted: job.createdAt.toLocaleDateString(),
+          status: enriched.status,
+          posted: job.createdAt ? new Date(job.createdAt).toLocaleDateString() : "",
           deadline: job.deadline ? new Date(job.deadline).toLocaleDateString() : null,
           subject: job.subject,
           city: job.city,
           state: job.state,
-          salaryRange: job.salaryRange,
-          experienceRequired: job.experienceRequired,
+          salaryRange: enriched.salaryRange || "",
+          experienceRequired: enriched.experienceRequired || "",
         }
       })
     )

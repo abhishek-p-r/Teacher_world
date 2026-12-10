@@ -90,10 +90,33 @@ export default function Jobs() {
     }
   }
 
-  const isJobEffectivelyActive = (job) =>
-    job.canApply !== undefined
-      ? job.canApply
-      : job.status === "active" && job.institutionId?.status !== "inactive"
+  const isJobEffectivelyActive = (job) => {
+    if (job.canApply !== undefined) return Boolean(job.canApply)
+    const jStatus = String(job.status || "active").trim().toLowerCase()
+    const iStatus = String(job.institutionId?.status || "active").trim().toLowerCase()
+    return jStatus === "active" && iStatus !== "inactive"
+  }
+
+  const getSalaryDisplay = (job) => {
+    if (job.salaryRange && String(job.salaryRange).trim() !== "") return String(job.salaryRange).trim()
+    if (typeof job.salary === "string" && job.salary.trim() !== "") return job.salary.trim()
+    if (job.salary?.min !== undefined && job.salary?.min !== null && String(job.salary.min).trim() !== "") {
+      return `₹${job.salary.min}${job.salary.max ? ` - ₹${job.salary.max}` : ""}`
+    }
+    if (job.minSalary !== undefined && job.minSalary !== null && String(job.minSalary).trim() !== "") {
+      return `₹${job.minSalary}${job.maxSalary ? ` - ₹${job.maxSalary}` : ""}`
+    }
+    return "Salary not specified"
+  }
+
+  const getExperienceDisplay = (job) => {
+    const expRaw = job.experienceRequired ?? job.minExperience ?? job.experience ?? job.yearsOfExperience
+    if (expRaw !== undefined && expRaw !== null && String(expRaw).trim() !== "") {
+      const s = String(expRaw).trim()
+      return /year|yr|fresher/i.test(s) ? s : `${s} years`
+    }
+    return "Experience not specified"
+  }
 
   const displayedJobs = jobs.filter((job) => {
     if (statusFilter === "active") return isJobEffectivelyActive(job)
@@ -296,19 +319,12 @@ export default function Jobs() {
             <div className="grid">
               {displayedJobs.map((job) => {
                 const isJobActive = isJobEffectivelyActive(job)
-                const salaryDisplay =
-                  job.salaryRange ||
-                  (job.salary?.min ? `₹${job.salary.min}${job.salary.max ? ` - ₹${job.salary.max}` : ""}` : "")
-                const expRaw = job.experienceRequired ?? job.minExperience
-                const expDisplay =
-                  expRaw !== undefined && expRaw !== null && String(expRaw).trim() !== ""
-                    ? (/year|yr/i.test(String(expRaw)) ? String(expRaw) : `${expRaw} years`)
-                    : ""
+                const salaryDisplay = getSalaryDisplay(job)
+                const expDisplay = getExperienceDisplay(job)
 
                 return (
-                <Link key={job._id} to={`/jobs/${job._id}`} style={{ textDecoration: "none" }}>
-                  <div className="card" style={{ cursor: "pointer" }}>
-                    <div className="flex justify-between" style={{ gap: "1rem", flexWrap: "wrap" }}>
+                <div key={job._id} className="card">
+                    <div className="flex justify-between" style={{ gap: "1rem", flexWrap: "wrap", alignItems: "flex-start" }}>
                       <div style={{ flex: 1 }}>
                         <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.5rem", flexWrap: "wrap" }}>
                           {job.institutionId?.photo && (
@@ -323,25 +339,27 @@ export default function Jobs() {
                               }}
                             />
                           )}
-                          <h3>{job.title}</h3>
+                          <Link to={`/jobs/${job._id}`} style={{ textDecoration: "none", color: "inherit" }}>
+                            <h3 style={{ margin: 0 }}>{job.title}</h3>
+                          </Link>
                           <span
                             style={{
-                              padding: "0.2rem 0.6rem",
+                              padding: "0.2rem 0.65rem",
                               borderRadius: "9999px",
                               fontSize: "0.75rem",
                               fontWeight: "600",
-                              background: isJobActive ? "#dcfce7" : "#f1f5f9",
-                              color: isJobActive ? "#166534" : "#64748b",
+                              background: isJobActive ? "#dcfce7" : "#fee2e2",
+                              color: isJobActive ? "#166534" : "#991b1b",
                             }}
                           >
-                            {isJobActive ? "Active" : "Not Active"}
+                            {isJobActive ? "✓ Active" : "⏸ Not Active"}
                           </span>
                         </div>
                         <p style={{ color: "#666", marginBottom: "1rem" }}>
                           {job.institutionId?.institutionName || "Institution"}
                         </p>
 
-                        <div className="flex gap-2" style={{ marginBottom: "1rem", flexWrap: "wrap" }}>
+                        <div className="flex gap-2" style={{ marginBottom: "1rem", flexWrap: "wrap", alignItems: "center" }}>
                           {job.city && (
                             <span
                               style={{
@@ -356,32 +374,36 @@ export default function Jobs() {
                               {job.distance && <span> ({job.distance.toFixed(1)} km)</span>}
                             </span>
                           )}
-                          {salaryDisplay && (
-                            <span
-                              style={{
-                                display: "flex",
-                                alignItems: "center",
-                                gap: "0.25rem",
-                                color: "#666",
-                                fontSize: "0.875rem",
-                              }}
-                            >
-                              <DollarSign size={16} /> {salaryDisplay}
-                            </span>
-                          )}
-                          {expDisplay && (
-                            <span
-                              style={{
-                                display: "flex",
-                                alignItems: "center",
-                                gap: "0.25rem",
-                                color: "#666",
-                                fontSize: "0.875rem",
-                              }}
-                            >
-                              ⏱️ {expDisplay}
-                            </span>
-                          )}
+                          <span
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "0.25rem",
+                              color: "#1e293b",
+                              background: "#f1f5f9",
+                              padding: "0.25rem 0.6rem",
+                              borderRadius: "6px",
+                              fontSize: "0.85rem",
+                              fontWeight: "500",
+                            }}
+                          >
+                            <DollarSign size={15} /> {salaryDisplay}
+                          </span>
+                          <span
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "0.25rem",
+                              color: "#1e293b",
+                              background: "#f1f5f9",
+                              padding: "0.25rem 0.6rem",
+                              borderRadius: "6px",
+                              fontSize: "0.85rem",
+                              fontWeight: "500",
+                            }}
+                          >
+                            ⏱️ {expDisplay}
+                          </span>
                           {job.employmentType && (
                             <span
                               style={{
@@ -401,21 +423,27 @@ export default function Jobs() {
                           {job.description?.substring(0, 100)}...
                         </p>
                       </div>
-                      <div style={{ textAlign: "right" }}>
+                      <div style={{ textAlign: "right", display: "flex", flexDirection: "column", gap: "0.4rem", alignItems: "flex-end" }}>
                         {isJobActive ? (
-                          <button className="btn btn-primary btn-sm">View & Apply</button>
+                          <Link to={`/jobs/${job._id}`} className="btn btn-primary btn-sm">
+                            View & Apply
+                          </Link>
                         ) : (
-                          <span
-                            className="btn btn-secondary btn-sm"
-                            style={{ background: "#e2e8f0", color: "#475569", cursor: "default" }}
-                          >
-                            Not Active
-                          </span>
+                          <>
+                            <span
+                              className="btn btn-secondary btn-sm"
+                              style={{ background: "#fee2e2", color: "#991b1b", cursor: "not-allowed", border: "1px solid #fecaca" }}
+                            >
+                              ⏸ Not Active — Apply Disabled
+                            </span>
+                            <Link to={`/jobs/${job._id}`} style={{ fontSize: "0.78rem", color: "#64748b", textDecoration: "underline" }}>
+                              View Job Info
+                            </Link>
+                          </>
                         )}
                       </div>
                     </div>
-                  </div>
-                </Link>
+                </div>
                 )
               })}
             </div>
