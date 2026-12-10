@@ -277,7 +277,7 @@
 
 //       <section style={{ padding: "2rem 0", background: "#f8f9fa", minHeight: "calc(100vh - 80px)" }}>
 //         <div className="container">
-//           <div className="grid" style={{ gridTemplateColumns: "250px 1fr", gap: "2rem" }}>
+//           <div className="dashboard-layout">
 //             {/* Sidebar */}
 //             <div>
 //               {/* Institution Profile Card */}
@@ -535,7 +535,7 @@
 
 //       <section style={{ padding: "2rem 0", background: "#f8f9fa", minHeight: "calc(100vh - 80px)" }}>
 //         <div className="container">
-//           <div className="grid" style={{ gridTemplateColumns: "250px 1fr", gap: "2rem" }}>
+//           <div className="dashboard-layout">
 //             {/* Sidebar */}
 //             <div>
 //               {/* Institution Profile Card */}
@@ -912,7 +912,7 @@
 //                 <h3 style={{ marginBottom: "1rem", display: "flex", alignItems: "center", gap: "0.5rem" }}>
 //                   <TrendingUp size={20} /> Quick Actions
 //                 </h3>
-//                 <div className="grid" style={{ gridTemplateColumns: "repeat(3, 1fr)", gap: "1rem" }}>
+//                 <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "1rem" }}>
 //                   <Link
 //                     to="/institution/post-job"
 //                     style={{
@@ -984,7 +984,7 @@
 //                     + Post New Job
 //                   </Link>
 //                 </div>
-//                 <div className="grid" style={{ gridTemplateColumns: "repeat(2, 1fr)", gap: "1.5rem" }}>
+//                 <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "1.5rem" }}>
 //                   {loading ? (
 //                     <div style={{ gridColumn: "span 2", textAlign: "center", padding: "2rem" }}>
 //                       Loading jobs...
@@ -1329,7 +1329,7 @@ export default function InstitutionDashboard() {
 
       <section style={{ padding: "2rem 0", background: "#f8f9fa", minHeight: "calc(100vh - 80px)" }}>
         <div className="container">
-          <div className="grid" style={{ gridTemplateColumns: "250px 1fr", gap: "2rem" }}>
+          <div className="dashboard-layout">
             {/* Sidebar */}
             <div>
               {/* Institution Profile Card */}
@@ -1609,7 +1609,7 @@ export default function InstitutionDashboard() {
               {/* Stats Cards */}
               <div
                 className="grid"
-                style={{ gridTemplateColumns: "repeat(4, 1fr)", gap: "1rem", marginBottom: "2rem" }}
+                style={{ gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "1rem", marginBottom: "2rem" }}
               >
                 <div className="card" style={{ textAlign: "center", background: "white" }}>
                   <p style={{ color: "#666", margin: "0 0 0.5rem", fontSize: "0.875rem" }}>Active Jobs</p>
@@ -1670,7 +1670,7 @@ export default function InstitutionDashboard() {
                 <h3 style={{ marginBottom: "1rem", display: "flex", alignItems: "center", gap: "0.5rem" }}>
                   <TrendingUp size={20} /> Quick Actions
                 </h3>
-                <div className="grid" style={{ gridTemplateColumns: "repeat(3, 1fr)", gap: "1rem" }}>
+                <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "1rem" }}>
                   <Link
                     to="/institution/post-job"
                     style={{
@@ -1742,7 +1742,7 @@ export default function InstitutionDashboard() {
                     + Post New Job
                   </Link>
                 </div>
-                <div className="grid" style={{ gridTemplateColumns: "repeat(2, 1fr)", gap: "1.5rem" }}>
+                <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "1.5rem" }}>
                   {loading ? (
                     <div style={{ gridColumn: "span 2", textAlign: "center", padding: "2rem" }}>
                       Loading jobs...

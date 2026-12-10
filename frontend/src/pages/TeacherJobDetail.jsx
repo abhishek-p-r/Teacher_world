@@ -14,32 +14,33 @@ const TeacherJobDetail = () => {
   const [error, setError] = useState(null)
   const [saved, setSaved] = useState(false)
   const [showApplyModal, setShowApplyModal] = useState(false)
-  const [token, setToken] = useState("")
+  const [applying, setApplying] = useState(false)
+  const [token, setToken] = useState(() => localStorage.getItem("accessToken") || "")
   const [applicationId, setApplicationId] = useState(null)
 
 
 
   useEffect(() => {
-    const storedToken = localStorage.getItem("accessToken")
-    if (storedToken) {
-      setToken(storedToken)
-    }
-    fetchJobDetails()
+    const storedToken = localStorage.getItem("accessToken") || ""
+    setToken(storedToken)
+    fetchJobDetails(storedToken)
   }, [jobId])
 
-  const fetchJobDetails = async () => {
+  const fetchJobDetails = async (authToken = localStorage.getItem("accessToken") || "") => {
     try {
       const response = await axios.get(`${API_URL}/jobs/${jobId}`)
       setJob(response.data)
 
       // Check if user has already applied for this job
-      if (token) {
+      if (authToken) {
         try {
           const applicationsResponse = await axios.get(`${API_URL}/applications/my-applications`, {
-            headers: { Authorization: `Bearer ${token}` },
+            headers: { Authorization: `Bearer ${authToken}` },
           })
           const userApplications = applicationsResponse.data || []
-          const existingApplication = userApplications.find(app => app.jobId?._id === jobId)
+          const existingApplication = userApplications.find(
+            (app) => String(app.jobId?._id || app.jobId) === String(jobId)
+          )
           if (existingApplication) {
             setApplied(true)
             setApplicationId(existingApplication._id)
@@ -58,29 +59,40 @@ const TeacherJobDetail = () => {
   }
 
   const handleApply = async () => {
-    if (!token) {
+    if (applied || applying) return
+
+    const activeToken = token || localStorage.getItem("accessToken")
+    if (!activeToken) {
       // Store the current job page to redirect back after login
-      localStorage.setItem("redirectAfterLogin", `/job/${jobId}`)
+      localStorage.setItem("redirectAfterLogin", `/teacher/jobs/${jobId}`)
       alert("Please login to apply for jobs")
-      navigate("/teacher/login")
+      navigate("/login-teacher")
       return
     }
 
+    setApplying(true)
     try {
       const response = await axios.post(`${API_URL}/applications`, { jobId }, {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { Authorization: `Bearer ${activeToken}` },
       })
       setApplied(true)
-      setApplicationId(response.data._id)
+      setApplicationId(response.data.application?._id || response.data._id || null)
       setShowApplyModal(true)
       setTimeout(() => setShowApplyModal(false), 3000)
     } catch (error) {
       console.error("Failed to apply for job:", error)
-      if (error.response?.data?.message === "Already applied to this job") {
+      const errMsg = error.response?.data?.message || ""
+      if (error.response?.data?.alreadyApplied || /already applied/i.test(errMsg)) {
+        setApplied(true)
+        if (error.response?.data?.applicationId) {
+          setApplicationId(error.response.data.applicationId)
+        }
         alert("You have already applied for this job.")
       } else {
-        alert("Failed to submit application. Please try again.")
+        alert(errMsg || "Failed to submit application. Please try again.")
       }
+    } finally {
+      setApplying(false)
     }
   }
 
@@ -167,18 +179,18 @@ const TeacherJobDetail = () => {
           <div style={{ display: "flex", gap: "10px" }}>
             <button
               onClick={handleApply}
-              disabled={applied}
+              disabled={applied || applying}
               style={{
                 backgroundColor: applied ? "#86efac" : "#2563eb",
                 color: "white",
                 border: "none",
                 padding: "8px 20px",
                 borderRadius: "6px",
-                cursor: applied ? "default" : "pointer",
-                opacity: applied ? 0.7 : 1,
+                cursor: applied || applying ? "default" : "pointer",
+                opacity: applied || applying ? 0.7 : 1,
               }}
             >
-              {applied ? "✓ Applied" : "Apply Now"}
+              {applied ? "✓ Applied" : applying ? "Applying..." : "Apply Now"}
             </button>
             {applied && (
               <button

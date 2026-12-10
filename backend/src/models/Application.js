@@ -41,4 +41,7 @@ const applicationSchema = new mongoose.Schema({
   },
 })
 
+// Enforce one application per teacher per job at the database level
+applicationSchema.index({ jobId: 1, teacherId: 1 }, { unique: true })
+
 module.exports = mongoose.model("Application", applicationSchema)

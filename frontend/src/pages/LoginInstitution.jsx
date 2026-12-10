@@ -99,10 +99,15 @@ export default function LoginInstitution() {
           }}
         >
           <Link to="/" style={{ textDecoration: "none" }}>
-            <h1 style={{ textAlign: "center", color: "#1a5490", marginBottom: "0.5rem", fontSize: "1.75rem" }}>
+            <h1 style={{ textAlign: "center", color: "#2d5016", marginBottom: "0.25rem", fontSize: "1.75rem" }}>
               TeacherWorld
             </h1>
           </Link>
+          <div style={{ textAlign: "center", marginBottom: "0.75rem" }}>
+            <span style={{ display: "inline-block", padding: "0.25rem 0.75rem", background: "#ecfdf5", color: "#2d5016", borderRadius: "9999px", fontSize: "0.75rem", fontWeight: "700" }}>
+              Institution Portal
+            </span>
+          </div>
           <p style={{ textAlign: "center", color: "#666", marginBottom: "2rem", fontSize: "0.9rem" }}>
             Access your institution hiring dashboard
           </p>
@@ -264,7 +269,7 @@ export default function LoginInstitution() {
       <hr style={{ flex: 1, borderColor: "#ddd" }} />
     </div>
   </div>
-  <div style={{ marginBottom: "1.5rem" }}>
+  <div style={{ marginBottom: "1.5rem", width: "100%", display: "flex", justifyContent: "center", overflow: "hidden" }}>
     <GoogleLogin onSuccess={handleGoogleSuccess} onError={() => setError("Google login failed")} />
   </div>
 </>

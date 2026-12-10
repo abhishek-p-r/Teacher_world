@@ -10,6 +10,14 @@ exports.applyJob = async (req, res) => {
     const { jobId, coverLetter } = req.body
     const userId = req.user.userId
 
+    if (!jobId) {
+      return res.status(400).json({ message: "Job ID is required" })
+    }
+
+    if (req.user.role && req.user.role !== "teacher") {
+      return res.status(403).json({ message: "Only teachers can apply for jobs" })
+    }
+
     // Get teacher profile
     const teacherProfile = await TeacherProfile.findOne({ userId })
     if (!teacherProfile) {
@@ -19,7 +27,11 @@ exports.applyJob = async (req, res) => {
     // Check if already applied
     const existingApp = await Application.findOne({ jobId, teacherId: teacherProfile._id })
     if (existingApp) {
-      return res.status(400).json({ message: "Already applied to this job" })
+      return res.status(400).json({
+        message: "Already applied to this job",
+        alreadyApplied: true,
+        applicationId: existingApp._id,
+      })
     }
 
     // Fetch the job to get the institutionId
@@ -45,6 +57,9 @@ exports.applyJob = async (req, res) => {
     await logActivity({ userId, action: "job.apply", targetType: "Job", targetId: jobId, req })
     res.status(201).json({ message: "Application submitted", application })
   } catch (error) {
+    if (error.code === 11000) {
+      return res.status(400).json({ message: "Already applied to this job", alreadyApplied: true })
+    }
     res.status(500).json({ message: error.message })
   }
 }

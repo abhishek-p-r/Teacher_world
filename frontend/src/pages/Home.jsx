@@ -45,7 +45,17 @@ export default function Home() {
           <Link to="/" className="navbar-brand" style={{ textDecoration: "none" }}>
             <Logo />
           </Link>
-          <ul style={{ display: "flex", gap: "2rem", listStyle: "none", margin: 0, padding: 0 }}>
+          <ul
+            style={{
+              display: "flex",
+              gap: "1.25rem",
+              listStyle: "none",
+              margin: 0,
+              padding: 0,
+              alignItems: "center",
+              flexWrap: "wrap",
+            }}
+          >
             <li>
               <Link
                 to="/jobs"
@@ -90,14 +100,20 @@ export default function Home() {
               </Link>
             </li>
             <li>
-              <Link to="/login-teacher" style={{ color: "#1a5490", textDecoration: "none", fontWeight: "500" }}>
-                Login
+              <Link to="/login-teacher" style={{ color: "#1a5490", textDecoration: "none", fontWeight: "600", whiteSpace: "nowrap" }}>
+                Teacher Login
+              </Link>
+            </li>
+            <li>
+              <Link to="/login-institution" style={{ color: "#2d5016", textDecoration: "none", fontWeight: "600", whiteSpace: "nowrap" }}>
+                Institution Login
               </Link>
             </li>
             <li>
               <Link
                 to="/register-teacher"
                 style={{
+                  display: "inline-block",
                   padding: "0.5rem 1.25rem",
                   background: "linear-gradient(135deg, #1a5490 0%, #0f3a63 100%)",
                   color: "white",
@@ -105,6 +121,7 @@ export default function Home() {
                   borderRadius: "9999px",
                   fontWeight: "600",
                   transition: "all 0.3s",
+                  whiteSpace: "nowrap",
                 }}
                 onMouseEnter={(e) => {
                   e.target.style.boxShadow = "0 8px 20px rgba(26, 84, 144, 0.3)"

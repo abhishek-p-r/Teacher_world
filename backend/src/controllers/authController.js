@@ -487,7 +487,7 @@ exports.refreshToken = async (req, res) => {
 // User login
 exports.login = async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { email, password, role } = req.body;
     if (!email || !password) {
       return res.status(400).json({ message: "Email and password required" });
     }
@@ -496,6 +496,14 @@ exports.login = async (req, res) => {
     const user = await User.findOne({ email: normalizedEmail }).select("+password");
     if (!user) {
       return res.status(401).json({ message: "Invalid credentials" });
+    }
+
+    if (role && user.role && user.role !== "admin" && user.role !== role) {
+      const expectedPortal = user.role === "institution" ? "Institution" : "Teacher";
+      return res.status(403).json({
+        message: `This account is registered as a ${expectedPortal}. Please use the ${expectedPortal} Login page.`,
+        actualRole: user.role,
+      });
     }
 
     if (!user.password) {

@@ -14,14 +14,34 @@ export default function JobDetail() {
   const [job, setJob] = useState(null)
   const [loading, setLoading] = useState(true)
   const [applied, setApplied] = useState(false)
+  const [applying, setApplying] = useState(false)
   const [saved, setSaved] = useState(false)
   const [currentLocation, setCurrentLocation] = useState("Loading...")
   const token = localStorage.getItem("accessToken")
 
   useEffect(() => {
     fetchJobDetail()
+    checkIfAlreadyApplied()
     getCurrentLocation()
   }, [id])
+
+  const checkIfAlreadyApplied = async () => {
+    if (!token) return
+    try {
+      const user = JSON.parse(localStorage.getItem("user") || "{}")
+      if (user.role && user.role !== "teacher") return
+      const res = await axios.get(`${API_URL}/applications/my-applications`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      const list = Array.isArray(res.data) ? res.data : []
+      const existing = list.find((app) => String(app.jobId?._id || app.jobId) === String(id))
+      if (existing) {
+        setApplied(true)
+      }
+    } catch (_) {
+      // ignore
+    }
+  }
 
   const getCurrentLocation = () => {
     if (navigator.geolocation) {
@@ -100,19 +120,31 @@ export default function JobDetail() {
   }
 
   const handleApply = async () => {
+    if (applied || applying) return
+
     if (!token) {
+      localStorage.setItem("redirectAfterLogin", `/jobs/${id}`)
       alert("Please login first")
       navigate("/login-teacher")
       return
     }
 
+    setApplying(true)
     try {
       await axios.post(`${API_URL}/applications`, { jobId: id }, { headers: { Authorization: `Bearer ${token}` } })
       setApplied(true)
       alert("Application submitted successfully!")
     } catch (error) {
       console.error("Failed to apply:", error)
-      alert("Failed to submit application")
+      const errMsg = error.response?.data?.message || ""
+      if (error.response?.data?.alreadyApplied || /already applied/i.test(errMsg)) {
+        setApplied(true)
+        alert("You have already applied for this job.")
+      } else {
+        alert(errMsg || "Failed to submit application")
+      }
+    } finally {
+      setApplying(false)
     }
   }
 
@@ -311,17 +343,17 @@ export default function JobDetail() {
 
                 <button
                   onClick={handleApply}
-                  disabled={applied}
+                  disabled={applied || applying}
                   className="btn btn-primary"
                   style={{
                     width: "100%",
                     justifyContent: "center",
                     marginBottom: "1rem",
-                    opacity: applied ? 0.6 : 1,
-                    cursor: applied ? "not-allowed" : "pointer",
+                    opacity: applied || applying ? 0.6 : 1,
+                    cursor: applied || applying ? "not-allowed" : "pointer",
                   }}
                 >
-                  {applied ? "✓ Applied" : "Apply Now"}
+                  {applied ? "✓ Applied" : applying ? "Submitting..." : "Apply Now"}
                 </button>
 
                 {!token && (
