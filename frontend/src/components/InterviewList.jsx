@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Calendar, Clock, CheckCircle, XCircle, Video, User, AlertCircle } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Calendar, Clock, CheckCircle, XCircle, Video, User, AlertCircle, ExternalLink } from 'lucide-react';
 
 const statusStyles = {
   scheduled: { backgroundColor: '#dbeafe', color: '#1d4ed8', borderColor: '#bfdbfe' },
@@ -31,7 +32,7 @@ const getStatusIcon = (status) => {
   }
 };
 
-const InterviewList = ({ interviews, onJoinLiveInterview, onUpdateStatus }) => {
+const InterviewList = ({ interviews, onJoinLiveInterview, onUpdateStatus, viewerRole }) => {
   const [expandedId, setExpandedId] = useState(null);
 
   const styles = {
@@ -122,7 +123,8 @@ const InterviewList = ({ interviews, onJoinLiveInterview, onUpdateStatus }) => {
     const now = new Date();
     const interview = new Date(scheduledDate);
     const timeDiff = interview - now;
-    return timeDiff > 0 && timeDiff < 3600000; // Within 1 hour before
+    // Live / ready within 1 hour before up to 2 hours after start time
+    return timeDiff >= -7200000 && timeDiff <= 3600000;
   };
 
   if (!interviews || interviews.length === 0) {
@@ -143,7 +145,18 @@ const InterviewList = ({ interviews, onJoinLiveInterview, onUpdateStatus }) => {
 
   return (
     <>
-      {interviews.map((interview) => (
+      {interviews.map((interview) => {
+        const displayTitle =
+          viewerRole === 'teacher'
+            ? (interview.institution?.institutionName || interview.institution?.name || 'Institution')
+            : viewerRole === 'institution'
+              ? (interview.teacher?.name || 'Teacher Candidate')
+              : (interview.institution?.institutionName || interview.institution?.name || interview.teacher?.name || 'Interview Session');
+        const isActiveStatus = ['scheduled', 'accepted', 'pending', 'rescheduled'].includes(interview.status);
+        const hasExternalUrl =
+          typeof interview.zoomJoinUrl === 'string' && /^https?:\/\//i.test(interview.zoomJoinUrl);
+
+        return (
         <div
           key={interview._id}
           style={styles.interviewCard}
@@ -151,34 +164,40 @@ const InterviewList = ({ interviews, onJoinLiveInterview, onUpdateStatus }) => {
           onMouseLeave={(e) => e.currentTarget.style.boxShadow = '0 4px 6px -1px rgba(0, 0, 0, 0.1)'}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '12px', justifyContent: 'space-between' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <span style={{ ...styles.statusBadge, ...statusStyles[interview.status] }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+              <span style={{ ...styles.statusBadge, ...(statusStyles[interview.status] || statusStyles.scheduled) }}>
                 {getStatusIcon(interview.status)}
-                {interview.status.toUpperCase()}
+                {(interview.status || 'scheduled').toUpperCase()}
               </span>
-              {isTimeToJoin(interview.scheduledDate) && (
+              {isActiveStatus && isTimeToJoin(interview.scheduledDate) && (
                 <span style={{
-                  backgroundColor: '#fbbf24',
-                  color: '#78350f',
-                  padding: '4px 8px',
-                  borderRadius: '4px',
+                  backgroundColor: '#dc2626',
+                  color: '#ffffff',
+                  padding: '4px 10px',
+                  borderRadius: '9999px',
                   fontSize: '12px',
-                  fontWeight: '600'
+                  fontWeight: '700'
                 }}>
-                  Ready to Join
+                  ● LIVE / READY TO JOIN
+                </span>
+              )}
+              {interview.zoomMeetingId && (
+                <span style={{ fontSize: '12px', color: '#64748b', fontWeight: '500' }}>
+                  Meeting ID: {interview.zoomMeetingId}
                 </span>
               )}
             </div>
             <button
               onClick={() => setExpandedId(expandedId === interview._id ? null : interview._id)}
               style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: '18px' }}
+              title="Toggle details"
             >
               {expandedId === interview._id ? '−' : '+'}
             </button>
           </div>
 
           <h3 style={styles.institutionName}>
-            {interview.institution?.name || interview.teacher?.name || "N/A"}
+            {displayTitle}
           </h3>
 
           {interview.position && (
@@ -199,6 +218,101 @@ const InterviewList = ({ interviews, onJoinLiveInterview, onUpdateStatus }) => {
               </div>
             )}
           </div>
+
+          {/* Always-visible Zoom Meeting Bar */}
+          {isActiveStatus && (
+            <div
+              style={{
+                marginTop: '14px',
+                padding: '12px 14px',
+                backgroundColor: '#eff6ff',
+                border: '1px solid #bfdbfe',
+                borderRadius: '10px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '10px',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#1e3a8a', fontSize: '14px', fontWeight: '600' }}>
+                <Video style={{ height: '18px', width: '18px', color: '#2563eb' }} />
+                <span>Zoom Interview Room Ready</span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <Link
+                  to={`/zoom/${interview._id}`}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '8px 16px',
+                    borderRadius: '8px',
+                    backgroundColor: '#2563eb',
+                    color: 'white',
+                    fontWeight: '600',
+                    fontSize: '13px',
+                    textDecoration: 'none',
+                  }}
+                >
+                  <Video style={{ height: '15px', width: '15px' }} />
+                  Join Zoom Meeting
+                </Link>
+                {hasExternalUrl && (
+                  <a
+                    href={interview.zoomJoinUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '8px 14px',
+                      borderRadius: '8px',
+                      backgroundColor: 'white',
+                      color: '#1e40af',
+                      border: '1px solid #93c5fd',
+                      fontWeight: '600',
+                      fontSize: '13px',
+                      textDecoration: 'none',
+                    }}
+                  >
+                    <ExternalLink style={{ height: '14px', width: '14px' }} />
+                    External Link
+                  </a>
+                )}
+                {interview.liveInterviewRoom && onJoinLiveInterview && (
+                  <button
+                    type="button"
+                    onClick={() => onJoinLiveInterview(interview.liveInterviewRoom)}
+                    style={{ ...styles.button, ...styles.secondaryButton, marginTop: 0, marginRight: 0, fontSize: '13px' }}
+                  >
+                    <Video style={{ height: '15px', width: '15px' }} />
+                    Live Room
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {interview.status === 'pending' && onUpdateStatus && (
+            <div style={{ marginTop: '10px', display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={() => onUpdateStatus(interview._id, 'accepted')}
+                style={{ ...styles.button, ...styles.statusUpdateButton, marginTop: 0 }}
+              >
+                ✓ Accept Interview
+              </button>
+              <button
+                type="button"
+                onClick={() => onUpdateStatus(interview._id, 'rejected')}
+                style={{ ...styles.button, ...styles.rejectButton, marginTop: 0 }}
+              >
+                ✕ Decline
+              </button>
+            </div>
+          )}
 
           {expandedId === interview._id && (
             <div style={{ marginTop: '16px', borderTop: '1px solid #e5e7eb', paddingTop: '16px' }}>
@@ -222,57 +336,8 @@ const InterviewList = ({ interviews, onJoinLiveInterview, onUpdateStatus }) => {
                   gap: '8px'
                 }}>
                   <Clock style={{ height: '16px', width: '16px' }} />
-                  <span>Waiting for confirmation</span>
+                  <span>Waiting for confirmation — you can still enter the Zoom meeting room anytime</span>
                 </div>
-              )}
-
-              {interview.status === 'pending' && onUpdateStatus && (
-                <div style={{ marginBottom: '12px' }}>
-                  <button
-                    onClick={() => onUpdateStatus(interview._id, 'accepted')}
-                    style={{ ...styles.button, ...styles.statusUpdateButton }}
-                  >
-                    Accept
-                  </button>
-                  <button
-                    onClick={() => onUpdateStatus(interview._id, 'rejected')}
-                    style={{ ...styles.button, ...styles.rejectButton }}
-                  >
-                    Reject
-                  </button>
-                </div>
-              )}
-
-              {interview.liveInterviewRoom && ['scheduled', 'accepted', 'pending'].includes(interview.status) && (
-                <button
-                  onClick={() => onJoinLiveInterview(interview.liveInterviewRoom)}
-                  style={{
-                    ...styles.button,
-                    ...styles.primaryButton,
-                    marginBottom: '12px'
-                  }}
-                  title="Join Live Interview"
-                >
-                  <Video style={{ height: '16px', width: '16px' }} />
-                  Join Live Interview
-                </button>
-              )}
-
-              {interview.zoomJoinUrl && ['scheduled', 'accepted', 'pending'].includes(interview.status) && (
-                <a
-                  href={interview.zoomJoinUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{
-                    ...styles.button,
-                    ...styles.primaryButton,
-                    textDecoration: 'none',
-                    display: 'inline-flex',
-                  }}
-                >
-                  <Video style={{ height: '16px', width: '16px' }} />
-                  Join Zoom Meeting
-                </a>
               )}
 
               {interview.status === 'completed' && interview.feedback && (
@@ -290,7 +355,8 @@ const InterviewList = ({ interviews, onJoinLiveInterview, onUpdateStatus }) => {
             </div>
           )}
         </div>
-      ))}
+        );
+      })}
     </>
   );
 };

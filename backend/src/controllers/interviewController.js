@@ -4,15 +4,7 @@ const zoomController = require('./zoomController');
 // Create new interview
 exports.scheduleInterview = async (req, res) => {
   try {
-    const { teacher, institution, scheduledDate, jobId, position, notes, interviewerName } = req.body;
-
-    // Validate required fields
-    if (!teacher || !institution || !scheduledDate) {
-      return res.status(400).json({ message: 'Teacher, institution, and scheduled date are required' });
-    }
-
-    // Create interview with Zoom integration
-    const interview = new Interview({
+    const {
       teacher,
       institution,
       scheduledDate,
@@ -20,35 +12,79 @@ exports.scheduleInterview = async (req, res) => {
       position,
       notes,
       interviewerName,
-      interviewType: 'zoom' // Default to Zoom meetings
+      customMeetingUrl,
+      zoomJoinUrl,
+      status,
+    } = req.body;
+
+    // Validate required fields
+    if (!teacher || !institution || !scheduledDate) {
+      return res.status(400).json({ message: 'Teacher, institution, and scheduled date are required' });
+    }
+
+    const parsedDate = new Date(scheduledDate);
+    if (Number.isNaN(parsedDate.getTime())) {
+      return res.status(400).json({ message: 'Valid scheduled date is required' });
+    }
+
+    const externalLink =
+      typeof (customMeetingUrl || zoomJoinUrl) === 'string' &&
+      /^https?:\/\//i.test((customMeetingUrl || zoomJoinUrl).trim())
+        ? (customMeetingUrl || zoomJoinUrl).trim()
+        : null;
+
+    // Create interview with Zoom integration
+    const interview = new Interview({
+      teacher,
+      institution,
+      scheduledDate: parsedDate,
+      jobId,
+      position,
+      notes,
+      interviewerName,
+      status: ['pending', 'scheduled', 'accepted'].includes(status) ? status : 'accepted',
+      interviewType: 'zoom',
+      meetingMode: externalLink ? 'zoom-external' : 'in-app',
+      zoomJoinUrl: externalLink || undefined,
     });
 
     await interview.save();
-    await interview.populate('teacher institution');
+    await interview.populate([
+      { path: 'teacher', select: 'name experience subjects photo userId' },
+      { path: 'institution', select: 'institutionName phoneNumber photo userId' },
+    ]);
 
-    // Create Zoom meeting for the interview
-    try {
-      const zoomMeeting = await createZoomMeetingForInterview(interview);
-      if (zoomMeeting) {
-        interview.zoomMeetingId = zoomMeeting.meetingId || zoomMeeting.id;
-        interview.zoomJoinUrl = zoomMeeting.joinUrl;
-        interview.interviewType = 'zoom';
+    if (!externalLink) {
+      // Create Zoom / in-app Zoom meeting room for the interview
+      try {
+        const zoomMeeting = await createZoomMeetingForInterview(interview);
+        if (zoomMeeting) {
+          interview.zoomMeetingId = String(zoomMeeting.meetingId || zoomMeeting.id || '');
+          interview.zoomJoinUrl = zoomMeeting.joinUrl || `/zoom/${interview._id}`;
+          interview.meetingMode = zoomMeeting.mode === 'in-app' ? 'in-app' : 'zoom-external';
+          interview.interviewType = 'zoom';
+          await interview.save();
+        }
+      } catch (zoomError) {
+        console.error('Failed to create Zoom meeting:', zoomError.message);
+      }
+      if (!interview.zoomJoinUrl) {
+        interview.zoomJoinUrl = `/zoom/${interview._id}`;
+        interview.meetingMode = 'in-app';
         await interview.save();
       }
-    } catch (zoomError) {
-      console.error('Failed to create Zoom meeting:', zoomError.message);
-      // Continue without Zoom meeting - don't fail the interview creation
-      interview.interviewType = 'other'; // Fallback to other type
-      await interview.save();
     }
 
     // Emit socket event for real-time updates/notifications
     const io = global.io;
     if (io) {
-      io.to(interview.teacher._id.toString()).emit("interview_scheduled", {
+      const teacherRoom = interview.teacher?.userId?.toString() || interview.teacher?._id?.toString();
+      const instRoom = interview.institution?.userId?.toString() || interview.institution?._id?.toString();
+      const payload = {
+        ...interview.toObject(),
         interviewId: interview._id,
-        teacherId: interview.teacher._id,
-        institutionId: interview.institution._id,
+        teacherId: interview.teacher?._id,
+        institutionId: interview.institution?._id,
         scheduledDate: interview.scheduledDate,
         jobId: interview.jobId,
         position: interview.position,
@@ -56,12 +92,11 @@ exports.scheduleInterview = async (req, res) => {
         notes: interview.notes || '',
         zoomJoinUrl: interview.zoomJoinUrl,
         interviewType: interview.interviewType,
-      });
-
-      io.to(interview.institution._id.toString()).emit("interview_scheduled", {
-        ...interview.toObject(),
-        zoomJoinUrl: interview.zoomJoinUrl,
-      });
+      };
+      if (teacherRoom) io.to(teacherRoom).emit("interview_scheduled", payload);
+      if (interview.teacher?._id) io.to(interview.teacher._id.toString()).emit("interview_scheduled", payload);
+      if (instRoom) io.to(instRoom).emit("interview_scheduled", payload);
+      if (interview.institution?._id) io.to(interview.institution._id.toString()).emit("interview_scheduled", payload);
     }
 
     res.status(201).json({
@@ -154,7 +189,8 @@ exports.getInterviews = async (req, res) => {
 exports.getInterviewById = async (req, res) => {
   try {
     const interview = await Interview.findById(req.params.id)
-      .populate('teacher institution');
+      .populate('teacher', 'name experience subjects photo userId')
+      .populate('institution', 'institutionName phoneNumber photo userId');
     
     if (!interview) {
       return res.status(404).json({ message: 'Interview not found' });
@@ -225,7 +261,7 @@ exports.updateInterviewStatus = async (req, res) => {
   try {
     const { status } = req.body;
     
-    if (!['pending', 'accepted', 'rejected', 'rescheduled', 'completed'].includes(status)) {
+    if (!['pending', 'scheduled', 'accepted', 'rejected', 'rescheduled', 'completed', 'cancelled'].includes(status)) {
       return res.status(400).json({ message: 'Invalid status' });
     }
 

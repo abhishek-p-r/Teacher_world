@@ -3,6 +3,8 @@ const { sendStatusUpdate } = require("../config/mailer")
 const User = require("../models/User")
 const Job = require("../models/Job")
 const TeacherProfile = require("../models/TeacherProfile")
+const Interview = require("../models/Interview")
+const zoomController = require("./zoomController")
 const { logActivity } = require("../lib/activityLogger")
 
 exports.applyJob = async (req, res) => {
@@ -155,7 +157,7 @@ exports.getApplicationsForInstitution = async (req, res) => {
 exports.updateApplicationStatus = async (req, res) => {
   try {
     const { applicationId } = req.params
-    const { status, notes } = req.body
+    const { status, notes, scheduledDate, interviewerName, customMeetingUrl } = req.body
     const userId = req.user.userId
 
     const application = await Application.findById(applicationId)
@@ -187,8 +189,84 @@ exports.updateApplicationStatus = async (req, res) => {
 
     await application.save()
 
+    // Automatically create or update a joinable Zoom Interview record when status is "interview-scheduled"
+    let scheduledInterview = null
+    if (status === "interview-scheduled") {
+      try {
+        const parsedDate = scheduledDate ? new Date(scheduledDate) : new Date(Date.now() + 24 * 60 * 60 * 1000)
+        const finalDate = Number.isNaN(parsedDate.getTime())
+          ? new Date(Date.now() + 24 * 60 * 60 * 1000)
+          : parsedDate
+        const externalLink =
+          typeof customMeetingUrl === "string" && /^https?:\/\//i.test(customMeetingUrl.trim())
+            ? customMeetingUrl.trim()
+            : null
+
+        scheduledInterview = await Interview.findOne({
+          teacher: application.teacherId,
+          institution: institutionProfile._id,
+          jobId: application.jobId,
+          status: { $in: ["pending", "scheduled", "accepted", "rescheduled"] },
+        })
+
+        if (!scheduledInterview) {
+          scheduledInterview = new Interview({
+            teacher: application.teacherId,
+            institution: institutionProfile._id,
+            jobId: application.jobId,
+            position: job.title,
+            scheduledDate: finalDate,
+            status: "accepted",
+            notes: notes || "",
+            interviewerName: interviewerName || institutionProfile.institutionName || "Hiring Team",
+            interviewType: "zoom",
+            meetingMode: externalLink ? "zoom-external" : "in-app",
+          })
+          await scheduledInterview.save()
+        } else {
+          scheduledInterview.scheduledDate = finalDate
+          if (notes) scheduledInterview.notes = notes
+          if (interviewerName) scheduledInterview.interviewerName = interviewerName
+          scheduledInterview.status = "accepted"
+          scheduledInterview.interviewType = "zoom"
+        }
+
+        if (externalLink) {
+          scheduledInterview.zoomJoinUrl = externalLink
+          scheduledInterview.meetingMode = "zoom-external"
+          await scheduledInterview.save()
+        } else {
+          let meetingData = null
+          const mockReq = {
+            body: {
+              topic: `Interview - ${job.title}`,
+              startTime: finalDate.toISOString(),
+              duration: 60,
+              interviewId: scheduledInterview._id,
+            },
+          }
+          const mockRes = {
+            status: () => ({
+              json: (data) => {
+                meetingData = data
+                return data
+              },
+            }),
+          }
+          await zoomController.createMeeting(mockReq, mockRes)
+          const createdMeeting = meetingData?.meeting
+          scheduledInterview.zoomMeetingId = String(createdMeeting?.meetingId || createdMeeting?.id || scheduledInterview._id)
+          scheduledInterview.zoomJoinUrl = createdMeeting?.joinUrl || `/zoom/${scheduledInterview._id}`
+          scheduledInterview.meetingMode = createdMeeting?.mode === "in-app" ? "in-app" : "zoom-external"
+          await scheduledInterview.save()
+        }
+      } catch (interviewErr) {
+        console.error("[INTERVIEW-AUTO-CREATE] Error:", interviewErr.message)
+      }
+    }
+
     // Respond immediately to client to avoid blocking
-    res.json({ message: "Status updated", application })
+    res.json({ message: "Status updated", application, interview: scheduledInterview })
 
     // Send email notification to teacher (await to catch immediate errors)
     try {
@@ -253,9 +331,11 @@ exports.updateApplicationStatus = async (req, res) => {
           // Emit interview scheduled event to teacher
           io.to(teacherProfile.userId.toString()).emit("interview_scheduled", {
             applicationId: application._id,
+            interviewId: scheduledInterview?._id,
             jobTitle: job.title,
-            institutionName: job.institutionId?.institutionName,
-            scheduledAt: application.updatedAt // Could adjust to actual interview date if available
+            institutionName: institution?.institutionName || "",
+            scheduledAt: scheduledInterview?.scheduledDate || application.updatedAt,
+            zoomJoinUrl: scheduledInterview?.zoomJoinUrl || null,
           })
         }
       }

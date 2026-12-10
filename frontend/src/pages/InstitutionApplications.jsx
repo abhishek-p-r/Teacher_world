@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react"
 import { Link } from "react-router-dom"
-import { ArrowLeft, Filter, Download, Mail, Eye, Edit, Trash2, X, CheckCircle, Clock, UserCheck, Calendar, Award, XCircle } from "lucide-react"
+import { ArrowLeft, Filter, Download, Mail, Eye, Edit, Trash2, X, CheckCircle, Clock, UserCheck, Calendar, Award, XCircle, Video } from "lucide-react"
 import axios from "axios"
 import Logo from "../components/Logo"
 
@@ -15,8 +15,18 @@ export default function InstitutionApplications() {
   const [token] = useState(localStorage.getItem("accessToken"))
   const [showStatusModal, setShowStatusModal] = useState(false)
   const [selectedApplication, setSelectedApplication] = useState(null)
+  const getDefaultInterviewDateTime = () => {
+    const d = new Date(Date.now() + 24 * 60 * 60 * 1000)
+    d.setMinutes(0, 0, 0)
+    const offset = d.getTimezoneOffset() * 60000
+    return new Date(d.getTime() - offset).toISOString().slice(0, 16)
+  }
+
   const [newStatus, setNewStatus] = useState("")
   const [statusNotes, setStatusNotes] = useState("")
+  const [interviewDateTime, setInterviewDateTime] = useState(getDefaultInterviewDateTime)
+  const [interviewerName, setInterviewerName] = useState("")
+  const [customMeetingUrl, setCustomMeetingUrl] = useState("")
   const [showMessageModal, setShowMessageModal] = useState(false)
   const [selectedTeacher, setSelectedTeacher] = useState(null)
   const [messageContent, setMessageContent] = useState("")
@@ -118,30 +128,48 @@ export default function InstitutionApplications() {
     }
   }
 
-  const handleEditApplication = (app) => {
+  const handleEditApplication = (app, presetStatus) => {
     setSelectedApplication(app)
-    setNewStatus(app.status)
+    setNewStatus(presetStatus || app.status)
     setStatusNotes("")
+    setInterviewDateTime(getDefaultInterviewDateTime())
+    setInterviewerName("")
+    setCustomMeetingUrl("")
     setShowStatusModal(true)
   }
 
   const handleStatusUpdate = async () => {
-    if (!newStatus || newStatus === selectedApplication.status) {
+    if (!newStatus || (newStatus === selectedApplication.status && newStatus !== "interview-scheduled")) {
       setShowStatusModal(false)
       return
     }
 
     try {
-      const response = await axios.patch(`${API_URL}/applications/${selectedApplication._id}`, {
+      const payload = {
         status: newStatus,
-        notes: statusNotes || `Status updated to ${getStatusLabel(newStatus)}`
-      }, {
+        notes: statusNotes || `Status updated to ${getStatusLabel(newStatus)}`,
+      }
+      if (newStatus === "interview-scheduled") {
+        if (!interviewDateTime) {
+          alert("Please choose an interview date and time.")
+          return
+        }
+        payload.scheduledDate = new Date(interviewDateTime).toISOString()
+        if (interviewerName.trim()) payload.interviewerName = interviewerName.trim()
+        if (customMeetingUrl.trim()) payload.customMeetingUrl = customMeetingUrl.trim()
+      }
+
+      const response = await axios.patch(`${API_URL}/applications/${selectedApplication._id}`, payload, {
         headers: { Authorization: `Bearer ${token}` },
       })
       console.log('Status update response:', response.data)
       fetchApplications()
       setShowStatusModal(false)
-      alert(`Status updated to ${getStatusLabel(newStatus)}`)
+      if (newStatus === "interview-scheduled" && response.data?.interview) {
+        alert("Interview scheduled! A Zoom meeting room is now ready on your Dashboard and Interviews page.")
+      } else {
+        alert(`Status updated to ${getStatusLabel(newStatus)}`)
+      }
     } catch (error) {
       console.error("Failed to update status:", error.response?.data || error.message)
       alert(`Failed to update status: ${error.response?.data?.message || error.message}`)
@@ -440,6 +468,19 @@ export default function InstitutionApplications() {
                         <Edit size={18} />
                       </button>
                       <button
+                        onClick={() => handleEditApplication(app, "interview-scheduled")}
+                        style={{
+                          background: "none",
+                          border: "none",
+                          cursor: "pointer",
+                          color: "#2563eb",
+                          marginRight: "0.5rem",
+                        }}
+                        title="Schedule Zoom Interview"
+                      >
+                        <Video size={18} />
+                      </button>
+                      <button
                         onClick={() => handleDeleteApplication(app._id)}
                         style={{
                           background: "none",
@@ -551,6 +592,74 @@ export default function InstitutionApplications() {
                 ))}
               </select>
             </div>
+
+            {newStatus === "interview-scheduled" && (
+              <div
+                style={{
+                  background: "#f0f7ff",
+                  border: "1px solid #bfdbfe",
+                  borderRadius: "0.5rem",
+                  padding: "1rem",
+                  marginBottom: "1rem",
+                  display: "grid",
+                  gap: "0.75rem",
+                }}
+              >
+                <div style={{ fontWeight: "600", color: "#1e40af", fontSize: "0.9rem" }}>
+                  🎥 Zoom Interview Meeting Details
+                </div>
+                <div>
+                  <label style={{ display: "block", marginBottom: "0.25rem", fontWeight: "600", fontSize: "0.85rem" }}>
+                    Interview Date & Time *
+                  </label>
+                  <input
+                    type="datetime-local"
+                    value={interviewDateTime}
+                    onChange={(e) => setInterviewDateTime(e.target.value)}
+                    style={{
+                      width: "100%",
+                      padding: "0.45rem",
+                      border: "1px solid #cbd5e1",
+                      borderRadius: "0.25rem",
+                    }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: "block", marginBottom: "0.25rem", fontWeight: "600", fontSize: "0.85rem" }}>
+                    Interviewer Name (optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={interviewerName}
+                    onChange={(e) => setInterviewerName(e.target.value)}
+                    placeholder="e.g., Dr. Sharma / Hiring Panel"
+                    style={{
+                      width: "100%",
+                      padding: "0.45rem",
+                      border: "1px solid #cbd5e1",
+                      borderRadius: "0.25rem",
+                    }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: "block", marginBottom: "0.25rem", fontWeight: "600", fontSize: "0.85rem" }}>
+                    External Zoom/Meet Link (optional)
+                  </label>
+                  <input
+                    type="url"
+                    value={customMeetingUrl}
+                    onChange={(e) => setCustomMeetingUrl(e.target.value)}
+                    placeholder="Leave blank to use built-in Zoom video room"
+                    style={{
+                      width: "100%",
+                      padding: "0.45rem",
+                      border: "1px solid #cbd5e1",
+                      borderRadius: "0.25rem",
+                    }}
+                  />
+                </div>
+              </div>
+            )}
 
             <div style={{ marginBottom: "1.5rem" }}>
               <label style={{ display: "block", marginBottom: "0.5rem", fontWeight: "bold" }}>

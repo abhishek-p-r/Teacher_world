@@ -36,14 +36,18 @@ exports.createMeeting = async (req, res) => {
   try {
     const { topic, startTime, duration, interviewId, agenda, timezone } = req.body;
 
-    // If Zoom not configured, return demo mode
+    // If Zoom API credentials are not configured, create an in-app WebRTC Zoom-style room
     if (!ZOOM_CLIENT_ID || !ZOOM_CLIENT_SECRET) {
+      const generatedId = String(Math.floor(1000000000 + Math.random() * 9000000000));
+      const inAppPath = interviewId ? `/zoom/${interviewId}` : `/zoom`;
       const meeting = {
-        id: Math.floor(Math.random() * 1000000),
+        id: generatedId,
+        meetingId: generatedId,
         topic: topic || "Teacher Interview Session",
         startTime,
         duration: duration || 60,
-        joinUrl: `https://zoom.us/j/${Math.floor(Math.random() * 1000000)}`,
+        joinUrl: inAppPath,
+        mode: "in-app",
         agenda: agenda || "Professional interview for teaching position",
         timezone: timezone || "Asia/Kolkata"
       };
@@ -52,14 +56,15 @@ exports.createMeeting = async (req, res) => {
         await Interview.findByIdAndUpdate(
           interviewId,
           {
-            zoomMeetingId: meeting.id,
-            zoomJoinUrl: meeting.joinUrl
+            zoomMeetingId: generatedId,
+            zoomJoinUrl: inAppPath,
+            meetingMode: "in-app",
           }
         );
       }
 
       return res.status(201).json({
-        message: "Meeting created (demo mode)",
+        message: "In-app Zoom meeting room created",
         meeting
       });
     }

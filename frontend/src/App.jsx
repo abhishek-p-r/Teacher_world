@@ -99,6 +99,7 @@ function App() {
         <Route path="/forgot-username" element={<ForgotUsername />} />
         <Route path="/social-callback" element={<SocialCallback />} />
         <Route path="/zoom" element={<Zoom />} />
+        <Route path="/zoom/:interviewId" element={<Zoom />} />
 
         {/* NEW INTERVIEW PAGE */}
         <Route path="/teacher-interviews" element={<TeacherInterviews />} />

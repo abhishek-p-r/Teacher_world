@@ -2,11 +2,12 @@
 
 import { useState, useEffect } from "react"
 import { Link, useLocation, useNavigate } from "react-router-dom"
-import { LogOut, MapPin, TrendingUp, MessageSquare, Trash2 } from "lucide-react"
+import { LogOut, MapPin, TrendingUp, MessageSquare, Trash2, Video } from "lucide-react"
 import { logout } from "../lib/auth"
 import axios from "axios"
 import ProfileCompletionModal from "../components/ProfileCompletionModal"
 import NearbyJobsMapSection from "../components/NearbyJobsMapSection"
+import InterviewList from "../components/InterviewList"
 import Logo from "../components/Logo"
 
 import { API_URL, BASE_URL } from "../config/api"
@@ -344,6 +345,20 @@ export default function TeacherDashboard() {
     }
   }
 
+  const handleUpdateInterviewStatus = async (interviewId, status) => {
+    try {
+      await axios.patch(
+        `${API_URL}/interviews/${interviewId}/status`,
+        { status },
+        { headers: { Authorization: `Bearer ${token}` } }
+      )
+      fetchInterviews()
+    } catch (error) {
+      console.error("Failed to update interview status:", error)
+      alert("Failed to update interview status")
+    }
+  }
+
   const handleLogout = () => {
     setProfile(null)
     setUser(null)
@@ -607,7 +622,7 @@ export default function TeacherDashboard() {
                     },
                     {
                       to: "/teacher/interviews",
-                      label: `Interviews (${applications.filter((a) => a.status === "interview-scheduled").length})`,
+                      label: `Interviews (${Math.max(interviews.length, applications.filter((a) => a.status === "interview-scheduled").length)})`,
                       icon: "🎥",
                     },
                     { to: "/teacher/notifications", label: "Notifications", icon: "🔔" },
@@ -720,6 +735,28 @@ export default function TeacherDashboard() {
                         <p style={{ color: "#999", fontSize: "0.8rem", margin: "0" }}>{stat.subtitle}</p>
                       </div>
                     ))}
+                  </div>
+
+                  <div style={{ marginBottom: "2rem" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem", flexWrap: "wrap", gap: "0.5rem" }}>
+                      <h3 style={{ margin: 0, display: "flex", alignItems: "center", gap: "0.5rem", color: "#1a5490" }}>
+                        <Video size={22} /> Scheduled Interviews & Zoom Meetings
+                      </h3>
+                      <Link to="/teacher/interviews" className="btn btn-outline btn-sm">
+                        View All Interviews
+                      </Link>
+                    </div>
+                    {interviewsError ? (
+                      <div className="card" style={{ background: "#fef2f2", color: "#991b1b" }}>
+                        {interviewsError}
+                      </div>
+                    ) : (
+                      <InterviewList
+                        interviews={interviews}
+                        viewerRole="teacher"
+                        onUpdateStatus={handleUpdateInterviewStatus}
+                      />
+                    )}
                   </div>
 
                   <div

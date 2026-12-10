@@ -323,7 +323,96 @@ io.on("connection", (socket) => {
     socket.to(receiverId).emit("user_typing", { senderId: socket.id, isTyping })
   })
 
+  // Zoom-style Interview Room WebRTC Signaling & In-Meeting Chat
+  socket.on("zoom_join_room", async ({ roomId, participant } = {}) => {
+    if (!roomId) return
+    const roomKey = `zoom:${roomId}`
+    socket.join(roomKey)
+    socket.data.zoomRoomKey = roomKey
+    socket.data.zoomParticipant = participant || { name: "Participant", role: "guest" }
+
+    try {
+      const socketsInRoom = await io.in(roomKey).fetchSockets()
+      const peers = socketsInRoom
+        .filter((s) => s.id !== socket.id)
+        .map((s) => ({
+          socketId: s.id,
+          participant: s.data.zoomParticipant || { name: "Participant", role: "guest" },
+        }))
+      socket.emit("zoom_existing_peers", { peers })
+    } catch (err) {
+      log("error", `Failed fetching peers for ${roomKey}: ${err.message}`)
+    }
+
+    socket.to(roomKey).emit("zoom_user_joined", {
+      socketId: socket.id,
+      participant: socket.data.zoomParticipant,
+    })
+  })
+
+  socket.on("zoom_offer", ({ to, offer, participant } = {}) => {
+    if (!to || !offer) return
+    io.to(to).emit("zoom_offer", {
+      from: socket.id,
+      offer,
+      participant: participant || socket.data.zoomParticipant,
+    })
+  })
+
+  socket.on("zoom_answer", ({ to, answer } = {}) => {
+    if (!to || !answer) return
+    io.to(to).emit("zoom_answer", {
+      from: socket.id,
+      answer,
+    })
+  })
+
+  socket.on("zoom_ice_candidate", ({ to, candidate } = {}) => {
+    if (!to || !candidate) return
+    io.to(to).emit("zoom_ice_candidate", {
+      from: socket.id,
+      candidate,
+    })
+  })
+
+  socket.on("zoom_media_state", ({ roomId, audioMuted, videoOff, screenSharing } = {}) => {
+    const roomKey = roomId ? `zoom:${roomId}` : socket.data.zoomRoomKey
+    if (!roomKey) return
+    socket.to(roomKey).emit("zoom_media_state", {
+      socketId: socket.id,
+      audioMuted,
+      videoOff,
+      screenSharing,
+    })
+  })
+
+  socket.on("zoom_chat_message", ({ roomId, senderName, senderRole, text } = {}) => {
+    const roomKey = roomId ? `zoom:${roomId}` : socket.data.zoomRoomKey
+    if (!roomKey || !text || !String(text).trim()) return
+    io.to(roomKey).emit("zoom_chat_message", {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      senderId: socket.id,
+      senderName: senderName || socket.data.zoomParticipant?.name || "Participant",
+      senderRole: senderRole || socket.data.zoomParticipant?.role || "guest",
+      text: String(text).trim(),
+      timestamp: new Date().toISOString(),
+    })
+  })
+
+  socket.on("zoom_leave_room", ({ roomId } = {}) => {
+    const roomKey = roomId ? `zoom:${roomId}` : socket.data.zoomRoomKey
+    if (!roomKey) return
+    socket.leave(roomKey)
+    socket.to(roomKey).emit("zoom_user_left", { socketId: socket.id })
+    if (socket.data.zoomRoomKey === roomKey) {
+      socket.data.zoomRoomKey = null
+    }
+  })
+
   socket.on("disconnect", () => {
+    if (socket.data.zoomRoomKey) {
+      socket.to(socket.data.zoomRoomKey).emit("zoom_user_left", { socketId: socket.id })
+    }
     log("info", `[Socket] User disconnected: ${socket.id}`)
   })
 })

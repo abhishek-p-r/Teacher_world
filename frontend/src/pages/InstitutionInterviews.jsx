@@ -93,7 +93,7 @@ export default function InstitutionInterviews() {
     try {
       setLoading(true)
       setError(null)
-      const response = await axios.get(`${API_URL}/interviews/institution`, {
+      const response = await axios.get(`${API_URL}/interviews`, {
         headers: { Authorization: `Bearer ${token}` },
       })
       setInterviews(response.data || [])
@@ -138,8 +138,16 @@ export default function InstitutionInterviews() {
     return timeDiff <= 30 * 60 * 1000
   }
 
-  const liveInterviews = interviews.filter(interview => isLiveInterview(interview.scheduledDate) && interview.status === 'accepted')
-  const upcomingInterviews = interviews.filter(interview => !isLiveInterview(interview.scheduledDate) || interview.status !== 'accepted')
+  const liveInterviews = interviews.filter(
+    (interview) =>
+      isLiveInterview(interview.scheduledDate) &&
+      ["accepted", "scheduled", "pending", "rescheduled"].includes(interview.status)
+  )
+  const upcomingInterviews = interviews.filter(
+    (interview) =>
+      !isLiveInterview(interview.scheduledDate) ||
+      !["accepted", "scheduled", "pending", "rescheduled"].includes(interview.status)
+  )
 
   return (
     <div style={{ background: "#f9fafb", minHeight: "100vh" }}>
@@ -196,7 +204,7 @@ export default function InstitutionInterviews() {
                       <div style={{ marginBottom: "1rem" }}>
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "0.5rem" }}>
                           <h4 style={{ margin: "0", color: "#333", fontSize: "1.1rem" }}>
-                            Live Interview with {interview.teacherId?.name || "Teacher"}
+                            Live Interview with {interview.teacher?.name || interview.teacherId?.name || "Teacher"}
                           </h4>
                           <span
                             style={{
@@ -235,15 +243,22 @@ export default function InstitutionInterviews() {
                       )}
 
                       <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-                        {interview.zoomJoinUrl && (
+                        <Link
+                          to={`/zoom/${interview._id}`}
+                          className="btn btn-primary"
+                          style={{ fontSize: "0.875rem", flex: 1, textAlign: "center", background: "#dc3545", borderColor: "#dc3545" }}
+                        >
+                          🎥 Join Zoom Meeting
+                        </Link>
+                        {interview.zoomJoinUrl && /^https?:\/\//i.test(interview.zoomJoinUrl) && (
                           <a
                             href={interview.zoomJoinUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="btn btn-primary"
-                            style={{ fontSize: "0.875rem", flex: 1, textAlign: "center", background: "#dc3545", borderColor: "#dc3545" }}
+                            className="btn btn-secondary"
+                            style={{ fontSize: "0.875rem", flex: 1, textAlign: "center" }}
                           >
-                            Join Live Meeting
+                            External Zoom Link
                           </a>
                         )}
                         {interview.recordingUrl && (
@@ -306,7 +321,7 @@ export default function InstitutionInterviews() {
                       <div style={{ marginBottom: "1rem" }}>
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "0.5rem" }}>
                           <h4 style={{ margin: "0", color: "#333", fontSize: "1.1rem" }}>
-                            Interview with {interview.teacherId?.name || "Teacher"}
+                            Interview with {interview.teacher?.name || interview.teacherId?.name || "Teacher"}
                           </h4>
                           <span
                             style={{
@@ -344,15 +359,24 @@ export default function InstitutionInterviews() {
                       )}
 
                       <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-                        {interview.zoomJoinUrl && interview.status === "accepted" && (
+                        {["accepted", "scheduled", "pending", "rescheduled"].includes(interview.status) && (
+                          <Link
+                            to={`/zoom/${interview._id}`}
+                            className="btn btn-primary"
+                            style={{ fontSize: "0.875rem", flex: 1, textAlign: "center" }}
+                          >
+                            🎥 Join Zoom Meeting
+                          </Link>
+                        )}
+                        {interview.zoomJoinUrl && /^https?:\/\//i.test(interview.zoomJoinUrl) && (
                           <a
                             href={interview.zoomJoinUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="btn btn-primary"
+                            className="btn btn-outline"
                             style={{ fontSize: "0.875rem", flex: 1, textAlign: "center" }}
                           >
-                            Join Meeting
+                            External Link
                           </a>
                         )}
                         {interview.recordingUrl && (

@@ -78,8 +78,16 @@ export default function TeacherInterviews() {
     return timeDiff <= 30 * 60 * 1000
   }
 
-  const liveInterviews = interviews.filter(interview => isLiveInterview(interview.scheduledDate) && interview.status === 'accepted')
-  const upcomingInterviews = interviews.filter(interview => !isLiveInterview(interview.scheduledDate) || interview.status !== 'accepted')
+  const liveInterviews = interviews.filter(
+    (interview) =>
+      isLiveInterview(interview.scheduledDate) &&
+      ["accepted", "scheduled", "pending", "rescheduled"].includes(interview.status)
+  )
+  const upcomingInterviews = interviews.filter(
+    (interview) =>
+      !isLiveInterview(interview.scheduledDate) ||
+      !["accepted", "scheduled", "pending", "rescheduled"].includes(interview.status)
+  )
 
   return (
     <div style={{ background: "#f9fafb", minHeight: "100vh" }}>
@@ -175,15 +183,22 @@ export default function TeacherInterviews() {
                       )}
 
                       <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-                        {interview.zoomJoinUrl && (
+                        <Link
+                          to={`/zoom/${interview._id}`}
+                          className="btn btn-primary"
+                          style={{ fontSize: "0.875rem", flex: 1, textAlign: "center", background: "#dc3545", borderColor: "#dc3545" }}
+                        >
+                          🎥 Join Zoom Meeting
+                        </Link>
+                        {interview.zoomJoinUrl && /^https?:\/\//i.test(interview.zoomJoinUrl) && (
                           <a
                             href={interview.zoomJoinUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="btn btn-primary"
-                            style={{ fontSize: "0.875rem", flex: 1, textAlign: "center", background: "#dc3545", borderColor: "#dc3545" }}
+                            className="btn btn-secondary"
+                            style={{ fontSize: "0.875rem", flex: 1, textAlign: "center" }}
                           >
-                            Join Live Meeting
+                            External Zoom Link
                           </a>
                         )}
                         {interview.recordingUrl && (
@@ -284,15 +299,24 @@ export default function TeacherInterviews() {
                       )}
 
                       <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-                        {interview.zoomJoinUrl && interview.status === "accepted" && (
+                        {["accepted", "scheduled", "pending", "rescheduled"].includes(interview.status) && (
+                          <Link
+                            to={`/zoom/${interview._id}`}
+                            className="btn btn-primary"
+                            style={{ fontSize: "0.875rem", flex: 1, textAlign: "center" }}
+                          >
+                            🎥 Join Zoom Meeting
+                          </Link>
+                        )}
+                        {interview.zoomJoinUrl && /^https?:\/\//i.test(interview.zoomJoinUrl) && (
                           <a
                             href={interview.zoomJoinUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="btn btn-primary"
+                            className="btn btn-outline"
                             style={{ fontSize: "0.875rem", flex: 1, textAlign: "center" }}
                           >
-                            Join Meeting
+                            External Link
                           </a>
                         )}
                         {interview.recordingUrl && (

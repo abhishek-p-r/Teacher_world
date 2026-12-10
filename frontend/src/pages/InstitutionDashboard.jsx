@@ -1142,12 +1142,7 @@ export default function InstitutionDashboard() {
   const fetchInterviews = async () => {
     try {
       setLoadingInterviews(true)
-      const user = JSON.parse(localStorage.getItem("user") || "{}")
-      const institutionId = user.institutionId
-      const url = institutionId
-        ? `${API_URL}/interviews?institutionId=${institutionId}`
-        : `${API_URL}/interviews`
-      const response = await fetch(url, {
+      const response = await fetch(`${API_URL}/interviews`, {
         headers: { Authorization: `Bearer ${token}` },
       })
       if (!response.ok) throw new Error("Failed to fetch interviews")
@@ -1850,7 +1845,11 @@ export default function InstitutionDashboard() {
                 ) : errorInterviews ? (
                   <div style={{ color: "red" }}>{errorInterviews}</div>
                 ) : (
-                  <InterviewList interviews={interviews} onJoinLiveInterview={joinLiveInterview} />
+                  <InterviewList
+                    interviews={interviews}
+                    onJoinLiveInterview={joinLiveInterview}
+                    viewerRole="institution"
+                  />
                 )}
               </div>
 

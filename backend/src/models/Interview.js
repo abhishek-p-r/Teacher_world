@@ -26,7 +26,7 @@ const interviewSchema = new mongoose.Schema({
   },
   status: {
     type: String,
-    enum: ['pending', 'accepted', 'rejected', 'rescheduled', 'completed', 'cancelled'],
+    enum: ['pending', 'scheduled', 'accepted', 'rejected', 'rescheduled', 'completed', 'cancelled'],
     default: 'pending',
   },
   // Live Interview (Daily.co) fields
@@ -42,6 +42,19 @@ const interviewSchema = new mongoose.Schema({
   zoomJoinUrl: {
     type: String,
     default: null,
+  },
+  zoomStartUrl: {
+    type: String,
+    default: null,
+  },
+  zoomPassword: {
+    type: String,
+    default: null,
+  },
+  meetingMode: {
+    type: String,
+    enum: ['in-app', 'zoom-external'],
+    default: 'in-app',
   },
   // Interview details
   notes: {
