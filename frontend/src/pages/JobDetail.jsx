@@ -76,44 +76,7 @@ export default function JobDetail() {
       setJob(response.data)
     } catch (error) {
       console.error("Failed to fetch job:", error)
-      // Fallback to mock data
-      setJob({
-        _id: id,
-        title: "Mathematics Teacher",
-        institutionId: {
-          institutionName: "XYZ International School",
-          description: "Leading international school",
-          location: currentLocation,
-        },
-        city: currentLocation,
-        location: currentLocation,
-        salary: { min: 40000, max: 60000 },
-        employmentType: "Full-time",
-        minExperience: 2,
-        description:
-          "Looking for an experienced Mathematics teacher for grades 9-12. We seek passionate educators who can inspire students and create engaging learning experiences.",
-        responsibilities: [
-          "Teach mathematics to grades 9-12",
-          "Develop lesson plans and assessments",
-          "Maintain student records and communicate with parents",
-          "Participate in school events and professional development",
-        ],
-        requirements: [
-          "Bachelor's degree in Mathematics or related field",
-          "B.Ed certification or equivalent teaching qualification",
-          "2+ years of teaching experience",
-          "Strong communication and organizational skills",
-          "Proficiency with educational technology tools",
-        ],
-        perks: [
-          "Competitive salary package",
-          "Health insurance coverage",
-          "Professional development opportunities",
-          "Summer vacation",
-          "Flexible working hours",
-        ],
-        posted: "2 days ago",
-      })
+      setJob(null)
     } finally {
       setLoading(false)
     }
@@ -166,11 +129,33 @@ export default function JobDetail() {
 
   if (!job) {
     return (
-      <div className="container" style={{ padding: "2rem" }}>
-        <p>Job not found</p>
+      <div className="container" style={{ padding: "2rem", textAlign: "center" }}>
+        <h2>Job Not Available</h2>
+        <p style={{ color: "#666", marginBottom: "1rem" }}>This job or institution has been removed.</p>
+        <Link to="/jobs" className="btn btn-primary btn-sm">Back to Browse Jobs</Link>
       </div>
     )
   }
+
+  const isJobActive =
+    job.canApply !== undefined
+      ? job.canApply
+      : job.status === "active" && job.institutionId?.status !== "inactive"
+
+  const salaryDisplay =
+    job.salaryRange ||
+    (job.salary?.min ? `₹${job.salary.min}${job.salary.max ? ` - ₹${job.salary.max}` : ""}` : "Not specified")
+
+  const rawExp = job.experienceRequired ?? job.minExperience
+  const experienceDisplay =
+    rawExp !== undefined && rawExp !== null && String(rawExp).trim() !== ""
+      ? (/year|yr/i.test(String(rawExp)) ? String(rawExp) : `${rawExp} years`)
+      : "Not specified"
+
+  const postedDisplay =
+    job.posted || (job.createdAt ? new Date(job.createdAt).toLocaleDateString() : "")
+
+  const benefitsList = Array.isArray(job.benefits) && job.benefits.length > 0 ? job.benefits : job.perks || []
 
   return (
     <div>
@@ -259,15 +244,17 @@ export default function JobDetail() {
 
                 <div style={{ display: "flex", gap: "2rem", marginBottom: "2rem", flexWrap: "wrap" }}>
                   <span style={{ display: "flex", alignItems: "center", gap: "0.5rem", color: "#666" }}>
-                    <MapPin size={20} /> {job.location || job.city}
+                    <MapPin size={20} /> {job.location || job.city || "Not specified"}
                   </span>
                   <span style={{ display: "flex", alignItems: "center", gap: "0.5rem", color: "#666" }}>
-                    <DollarSign size={20} /> ₹{job.salary?.min || 0}-{job.salary?.max || 0}
+                    <DollarSign size={20} /> {salaryDisplay}
                   </span>
                   <span style={{ display: "flex", alignItems: "center", gap: "0.5rem", color: "#666" }}>
-                    <Briefcase size={20} /> {job.employmentType || job.type}
+                    <Briefcase size={20} /> {job.employmentType || job.jobType || "full-time"}
                   </span>
-                  <span style={{ color: "#999", fontSize: "0.875rem" }}>Posted {job.posted}</span>
+                  <span style={{ color: "#999", fontSize: "0.875rem" }}>
+                    {postedDisplay ? `Posted ${postedDisplay}` : ""}
+                  </span>
                 </div>
               </div>
 
@@ -306,11 +293,11 @@ export default function JobDetail() {
               )}
 
               {/* Perks */}
-              {job.perks && job.perks.length > 0 && (
+              {benefitsList.length > 0 && (
                 <div className="card" style={{ marginBottom: "2rem" }}>
                   <h3 style={{ marginBottom: "1rem" }}>Benefits & Perks</h3>
                   <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem" }}>
-                    {job.perks.map((perk, idx) => (
+                    {benefitsList.map((perk, idx) => (
                       <div key={idx} style={{ display: "flex", alignItems: "center", gap: "0.5rem", color: "#555" }}>
                         <span>💼</span> {perk}
                       </div>
@@ -333,30 +320,51 @@ export default function JobDetail() {
               <div className="card" style={{ position: "sticky", top: "100px" }}>
                 <div style={{ marginBottom: "1.5rem", paddingBottom: "1.5rem", borderBottom: "1px solid #e0e0e0" }}>
                   <p style={{ fontSize: "0.875rem", color: "#999", marginBottom: "0.5rem" }}>Experience Required</p>
-                  <p style={{ fontWeight: "600", fontSize: "1.125rem" }}>{job.minExperience}+ years</p>
+                  <p style={{ fontWeight: "600", fontSize: "1.125rem" }}>{experienceDisplay}</p>
+                </div>
+
+                <div style={{ marginBottom: "1.5rem", paddingBottom: "1.5rem", borderBottom: "1px solid #e0e0e0" }}>
+                  <p style={{ fontSize: "0.875rem", color: "#999", marginBottom: "0.5rem" }}>Salary</p>
+                  <p style={{ fontWeight: "600", fontSize: "1.125rem" }}>{salaryDisplay}</p>
                 </div>
 
                 <div style={{ marginBottom: "1.5rem", paddingBottom: "1.5rem", borderBottom: "1px solid #e0e0e0" }}>
                   <p style={{ fontSize: "0.875rem", color: "#999", marginBottom: "0.5rem" }}>Employment Type</p>
-                  <p style={{ fontWeight: "600" }}>{job.employmentType}</p>
+                  <p style={{ fontWeight: "600", textTransform: "capitalize" }}>{job.employmentType || job.jobType || "full-time"}</p>
                 </div>
 
-                <button
-                  onClick={handleApply}
-                  disabled={applied || applying}
-                  className="btn btn-primary"
-                  style={{
-                    width: "100%",
-                    justifyContent: "center",
-                    marginBottom: "1rem",
-                    opacity: applied || applying ? 0.6 : 1,
-                    cursor: applied || applying ? "not-allowed" : "pointer",
-                  }}
-                >
-                  {applied ? "✓ Applied" : applying ? "Submitting..." : "Apply Now"}
-                </button>
+                {isJobActive ? (
+                  <button
+                    onClick={handleApply}
+                    disabled={applied || applying}
+                    className="btn btn-primary"
+                    style={{
+                      width: "100%",
+                      justifyContent: "center",
+                      marginBottom: "1rem",
+                      opacity: applied || applying ? 0.6 : 1,
+                      cursor: applied || applying ? "not-allowed" : "pointer",
+                    }}
+                  >
+                    {applied ? "✓ Applied" : applying ? "Submitting..." : "Apply Now"}
+                  </button>
+                ) : (
+                  <div
+                    style={{
+                      padding: "0.75rem",
+                      borderRadius: "0.5rem",
+                      background: "#f1f5f9",
+                      color: "#475569",
+                      textAlign: "center",
+                      fontWeight: "600",
+                      marginBottom: "1rem",
+                    }}
+                  >
+                    Not Active — Applications Closed
+                  </div>
+                )}
 
-                {!token && (
+                {isJobActive && !token && (
                   <p style={{ fontSize: "0.875rem", color: "#666", textAlign: "center" }}>
                     <Link to="/login-teacher" style={{ color: "#1a5490", textDecoration: "none", fontWeight: "600" }}>
                       Login to apply
@@ -365,7 +373,7 @@ export default function JobDetail() {
                 )}
 
                 <p style={{ fontSize: "0.875rem", color: "#999", marginTop: "1rem", textAlign: "center" }}>
-                  Posted {job.posted}
+                  {postedDisplay ? `Posted ${postedDisplay}` : ""}
                 </p>
               </div>
             </div>

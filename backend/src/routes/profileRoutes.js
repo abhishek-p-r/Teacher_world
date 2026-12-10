@@ -59,6 +59,18 @@ router.put(
   authorizeRole(["institution"]),
   profileController.updateInstitutionProfile,
 )
+router.patch(
+  "/institution/status",
+  authenticateToken,
+  authorizeRole(["institution"]),
+  profileController.updateInstitutionStatus,
+)
+router.delete(
+  "/institution",
+  authenticateToken,
+  authorizeRole(["institution"]),
+  profileController.deleteInstitutionProfile,
+)
 
 router.post(
   "/institution/photo",

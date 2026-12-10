@@ -1,18 +1,23 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { Link } from "react-router-dom"
-import { ArrowLeft, Lock, Edit2 } from "lucide-react"
+import { Link, useNavigate } from "react-router-dom"
+import { ArrowLeft, Lock, Edit2, Trash2 } from "lucide-react"
 import axios from "axios"
 import Logo from "../components/Logo"
 
 import { API_URL } from "../config/api"
+import { logout } from "../lib/auth"
 
 export default function InstitutionSettings() {
+  const navigate = useNavigate()
   const [settings, setSettings] = useState({
-    institutionName: "ABC School",
-    website: "www.abcschool.com",
-    phone: "+91-9876543210",
+    institutionName: "",
+    website: "",
+    phoneNumber: "",
+    city: "",
+    state: "",
+    status: "active",
     emailNotifications: true,
     jobPostingNotifications: true,
     applicationNotifications: true,
@@ -20,6 +25,7 @@ export default function InstitutionSettings() {
   const [activeTab, setActiveTab] = useState("general")
   const [token] = useState(localStorage.getItem("accessToken"))
   const [editMode, setEditMode] = useState(false)
+  const [deleting, setDeleting] = useState(false)
 
   useEffect(() => {
     fetchSettings()
@@ -27,24 +33,67 @@ export default function InstitutionSettings() {
 
   const fetchSettings = async () => {
     try {
-      const response = await axios.get(`${API_URL}/settings/institution`, {
+      const response = await axios.get(`${API_URL}/profile/institution`, {
         headers: { Authorization: `Bearer ${token}` },
       })
-      setSettings(response.data)
+      setSettings((prev) => ({
+        ...prev,
+        ...response.data,
+        status: response.data?.status || "active",
+      }))
     } catch (error) {
-      console.error("Failed to fetch settings:", error)
+      console.error("Failed to fetch institution profile:", error)
     }
   }
 
   const handleSaveSettings = async () => {
     try {
-      await axios.put(`${API_URL}/settings/institution`, settings, {
+      await axios.put(`${API_URL}/profile/institution`, settings, {
         headers: { Authorization: `Bearer ${token}` },
       })
-      alert("Settings updated successfully!")
+      alert("Institution settings updated successfully!")
       setEditMode(false)
     } catch (error) {
       console.error("Failed to save settings:", error)
+      alert(error.response?.data?.message || "Failed to save settings")
+    }
+  }
+
+  const handleStatusChange = async (newStatus) => {
+    try {
+      const res = await axios.patch(
+        `${API_URL}/profile/institution/status`,
+        { status: newStatus },
+        { headers: { Authorization: `Bearer ${token}` } }
+      )
+      setSettings((prev) => ({ ...prev, status: res.data?.status || newStatus }))
+      alert(`Institution status set to ${newStatus === "active" ? "Active" : "Not Active"}`)
+    } catch (error) {
+      console.error("Failed to update status:", error)
+      alert(error.response?.data?.message || "Failed to update status")
+    }
+  }
+
+  const handleDeleteProfile = async () => {
+    if (
+      !confirm(
+        "Are you sure you want to delete your institution profile? All posted jobs and applications will be permanently deleted."
+      )
+    ) {
+      return
+    }
+    setDeleting(true)
+    try {
+      await axios.delete(`${API_URL}/profile/institution`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      alert("Institution profile and all posted jobs deleted.")
+      logout(navigate)
+    } catch (error) {
+      console.error("Failed to delete institution profile:", error)
+      alert(error.response?.data?.message || "Failed to delete institution profile")
+    } finally {
+      setDeleting(false)
     }
   }
 
@@ -147,15 +196,26 @@ export default function InstitutionSettings() {
                     disabled={!editMode}
                   />
                 </div>
-                <div style={{ gridColumn: "1 / -1" }}>
+                <div>
                   <label style={{ display: "block", marginBottom: "0.5rem", fontWeight: "600" }}>Contact Phone</label>
                   <input
                     type="tel"
-                    value={settings.phone}
-                    onChange={(e) => setSettings({ ...settings, phone: e.target.value })}
+                    value={settings.phoneNumber || ""}
+                    onChange={(e) => setSettings({ ...settings, phoneNumber: e.target.value })}
                     className="form-control"
                     disabled={!editMode}
                   />
+                </div>
+                <div>
+                  <label style={{ display: "block", marginBottom: "0.5rem", fontWeight: "600" }}>Hiring Status</label>
+                  <select
+                    value={settings.status || "active"}
+                    onChange={(e) => handleStatusChange(e.target.value)}
+                    className="form-control"
+                  >
+                    <option value="active">Active (Accepting Applications)</option>
+                    <option value="inactive">Not Active (Paused)</option>
+                  </select>
                 </div>
               </div>
               {editMode && (
@@ -242,8 +302,23 @@ export default function InstitutionSettings() {
                 <p style={{ color: "#666", marginBottom: "1rem" }}>
                   Update your password regularly to keep your account secure
                 </p>
-                <button className="btn btn-primary">
-                  <Lock size={16} /> Change Password
+                <Link to="/forgot-password" className="btn btn-primary" style={{ textDecoration: "none" }}>
+                  <Lock size={16} /> Reset / Change Password
+                </Link>
+              </div>
+              <hr style={{ margin: "2rem 0", borderColor: "#e5e7eb" }} />
+              <div>
+                <h4 style={{ marginBottom: "0.5rem", color: "#b91c1c" }}>Delete Institution Profile</h4>
+                <p style={{ color: "#666", marginBottom: "1rem" }}>
+                  Permanently remove your institution profile, account, and all posted jobs from TeacherWorld.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleDeleteProfile}
+                  disabled={deleting}
+                  className="btn btn-danger"
+                >
+                  <Trash2 size={16} /> {deleting ? "Deleting..." : "Delete Profile Permanently"}
                 </button>
               </div>
             </div>

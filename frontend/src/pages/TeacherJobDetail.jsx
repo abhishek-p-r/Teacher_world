@@ -131,10 +131,25 @@ const TeacherJobDetail = () => {
   if (!job) {
     return (
       <div style={{ padding: "2rem", textAlign: "center" }}>
-        Job not found
+        Job not found or institution has been removed
       </div>
     )
   }
+
+  const isJobActive =
+    job.canApply !== undefined
+      ? job.canApply
+      : job.status === "active" && job.institutionId?.status !== "inactive"
+
+  const salaryDisplay =
+    job.salaryRange ||
+    (job.salary?.min ? `₹${job.salary.min}${job.salary.max ? ` - ₹${job.salary.max}` : ""}` : "Not specified")
+
+  const rawExp = job.experienceRequired ?? job.minExperience
+  const experienceDisplay =
+    rawExp !== undefined && rawExp !== null && String(rawExp).trim() !== ""
+      ? (/year|yr/i.test(String(rawExp)) ? String(rawExp) : `${rawExp} years`)
+      : "Not specified"
 
   return (
     <div style={{ minHeight: "100vh", backgroundColor: "#f5f7fa", padding: "20px" }}>
@@ -176,22 +191,37 @@ const TeacherJobDetail = () => {
           >
             {saved ? "❤️ Saved" : "🤍 Save Job"}
           </button>
-          <div style={{ display: "flex", gap: "10px" }}>
-            <button
-              onClick={handleApply}
-              disabled={applied || applying}
-              style={{
-                backgroundColor: applied ? "#86efac" : "#2563eb",
-                color: "white",
-                border: "none",
-                padding: "8px 20px",
-                borderRadius: "6px",
-                cursor: applied || applying ? "default" : "pointer",
-                opacity: applied || applying ? 0.7 : 1,
-              }}
-            >
-              {applied ? "✓ Applied" : applying ? "Applying..." : "Apply Now"}
-            </button>
+          <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
+            {isJobActive ? (
+              <button
+                onClick={handleApply}
+                disabled={applied || applying}
+                style={{
+                  backgroundColor: applied ? "#86efac" : "#2563eb",
+                  color: "white",
+                  border: "none",
+                  padding: "8px 20px",
+                  borderRadius: "6px",
+                  cursor: applied || applying ? "default" : "pointer",
+                  opacity: applied || applying ? 0.7 : 1,
+                }}
+              >
+                {applied ? "✓ Applied" : applying ? "Applying..." : "Apply Now"}
+              </button>
+            ) : (
+              <span
+                style={{
+                  backgroundColor: "#e2e8f0",
+                  color: "#475569",
+                  padding: "8px 16px",
+                  borderRadius: "6px",
+                  fontWeight: "600",
+                  fontSize: "14px",
+                }}
+              >
+                Not Active
+              </span>
+            )}
             {applied && (
               <button
                 onClick={handleDeleteApplication}
@@ -313,11 +343,13 @@ const TeacherJobDetail = () => {
                   }}
                 />
               )}
-              <p style={{ fontSize: "18px", color: "#6b7280" }}>{job.institutionId?.name || 'Institution'}</p>
+              <p style={{ fontSize: "18px", color: "#6b7280" }}>
+                {job.institutionId?.institutionName || job.institutionId?.name || 'Institution'}
+              </p>
             </div>
             <div style={{ display: "flex", gap: "20px", color: "#6b7280", fontSize: "14px" }}>
               <span>
-                ⭐ {job.institutionId?.rating || 4.5} ({job.institutionId?.employeeCount || 0} employees)
+                ⭐ {job.institutionRating || job.institutionId?.rating || 4.5} ({job.employeeCount || job.institutionId?.employeeCount || 0} employees)
               </span>
               <span>Posted {new Date(job.createdAt).toLocaleDateString()}</span>
             </div>
@@ -328,10 +360,10 @@ const TeacherJobDetail = () => {
             style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "15px", marginBottom: "20px" }}
           >
             {[
-              { label: "Salary", value: job.salaryRange },
-              { label: "Experience", value: job.experienceRequired },
-              { label: "Job Type", value: job.jobType },
-              { label: "Location", value: job.location },
+              { label: "Salary", value: salaryDisplay },
+              { label: "Experience", value: experienceDisplay },
+              { label: "Job Type", value: job.jobType || job.employmentType || "full-time" },
+              { label: "Location", value: job.location || [job.city, job.state].filter(Boolean).join(", ") || "Not specified" },
             ].map((info, idx) => (
               <div
                 key={idx}
@@ -465,7 +497,7 @@ const TeacherJobDetail = () => {
             }}
           >
             <h2 style={{ fontSize: "22px", fontWeight: "bold", marginBottom: "15px", color: "#1f2937" }}>
-              About {job.institutionId?.name || 'Institution'}
+              About {job.institutionId?.institutionName || job.institutionId?.name || 'Institution'}
             </h2>
             <p style={{ color: "#4b5563", lineHeight: "1.6", marginBottom: "15px" }}>{job.institutionId?.description || 'No description available'}</p>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "20px" }}>
@@ -602,21 +634,40 @@ const TeacherJobDetail = () => {
             }}
           >
             <h3 style={{ fontWeight: "600", marginBottom: "10px", color: "#1f2937" }}>Quick Actions</h3>
-            <button
-              style={{
-                width: "100%",
-                backgroundColor: "#2563eb",
-                color: "white",
-                border: "none",
-                padding: "10px",
-                borderRadius: "6px",
-                cursor: "pointer",
-                marginBottom: "10px",
-                fontWeight: "500",
-              }}
-            >
-              Apply Now
-            </button>
+            {isJobActive ? (
+              <button
+                onClick={handleApply}
+                disabled={applied || applying}
+                style={{
+                  width: "100%",
+                  backgroundColor: applied ? "#86efac" : "#2563eb",
+                  color: "white",
+                  border: "none",
+                  padding: "10px",
+                  borderRadius: "6px",
+                  cursor: applied || applying ? "default" : "pointer",
+                  marginBottom: "10px",
+                  fontWeight: "500",
+                }}
+              >
+                {applied ? "✓ Applied" : applying ? "Applying..." : "Apply Now"}
+              </button>
+            ) : (
+              <div
+                style={{
+                  padding: "10px",
+                  borderRadius: "6px",
+                  backgroundColor: "#f1f5f9",
+                  color: "#475569",
+                  textAlign: "center",
+                  fontWeight: "600",
+                  marginBottom: "10px",
+                  fontSize: "14px",
+                }}
+              >
+                Not Active — Applications Closed
+              </div>
+            )}
             <button
               style={{
                 width: "100%",

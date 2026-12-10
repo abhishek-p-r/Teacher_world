@@ -321,6 +321,7 @@ exports.updateInstitutionProfile = async (req, res) => {
       website,
       description,
       registrationNumber,
+      status,
     } = req.body
 
     if (!institutionName || institutionName.trim() === "") {
@@ -332,7 +333,7 @@ exports.updateInstitutionProfile = async (req, res) => {
       profile = new InstitutionProfile({ userId: req.user.userId })
     }
 
-    Object.assign(profile, {
+    const updates = {
       institutionName,
       phoneNumber,
       address,
@@ -344,12 +345,92 @@ exports.updateInstitutionProfile = async (req, res) => {
       description,
       registrationNumber,
       updatedAt: new Date(),
-    })
+    }
+
+    if (status === "active" || status === "inactive") {
+      updates.status = status
+    }
+
+    Object.assign(profile, updates)
 
     await profile.save()
     res.json({ message: "Profile updated successfully", profile })
   } catch (error) {
     console.error("[PROFILE] Institution update error:", error.message)
     res.status(500).json({ message: "Failed to update profile: " + error.message })
+  }
+}
+
+exports.updateInstitutionStatus = async (req, res) => {
+  try {
+    const rawStatus = String(req.body?.status || "").trim().toLowerCase()
+    if (rawStatus !== "active" && rawStatus !== "inactive") {
+      return res.status(400).json({ message: "Status must be 'active' or 'inactive'" })
+    }
+
+    const profile = await InstitutionProfile.findOneAndUpdate(
+      { userId: req.user.userId },
+      { status: rawStatus, updatedAt: new Date() },
+      { new: true }
+    )
+
+    if (!profile) {
+      return res.status(404).json({ message: "Institution profile not found" })
+    }
+
+    res.json({
+      success: true,
+      message: `Institution status set to ${rawStatus === "active" ? "Active" : "Not Active"}`,
+      status: profile.status,
+      profile,
+    })
+  } catch (error) {
+    console.error("[PROFILE] Institution status update error:", error.message)
+    res.status(500).json({ message: "Failed to update institution status: " + error.message })
+  }
+}
+
+exports.deleteInstitutionProfile = async (req, res) => {
+  try {
+    const userId = req.user.userId
+    const Job = require("../models/Job")
+    const Application = require("../models/Application")
+    const Interview = require("../models/Interview")
+    const InstitutionTeamMember = require("../models/InstitutionTeamMember")
+    const StudyMaterial = require("../models/StudyMaterial")
+    const OtpToken = require("../models/OtpToken")
+
+    const profile = await InstitutionProfile.findOne({ userId })
+    const user = await User.findById(userId)
+
+    const instIds = [userId]
+    if (profile?._id) {
+      instIds.push(profile._id)
+    }
+
+    // Delete all jobs posted by this institution and their applications
+    const jobs = await Job.find({ institutionId: { $in: instIds } }).select("_id").lean()
+    const jobIds = jobs.map((j) => j._id)
+
+    await Promise.all([
+      Application.deleteMany({
+        $or: [{ institutionId: { $in: instIds } }, ...(jobIds.length ? [{ jobId: { $in: jobIds } }] : [])],
+      }),
+      Job.deleteMany({ institutionId: { $in: instIds } }),
+      Interview.deleteMany({ institution: { $in: instIds } }),
+      InstitutionTeamMember.deleteMany({ institutionId: { $in: instIds } }),
+      StudyMaterial.deleteMany({ institutionId: { $in: instIds } }),
+      profile?._id ? InstitutionProfile.deleteOne({ _id: profile._id }) : Promise.resolve(),
+      user?.email ? OtpToken.deleteMany({ email: user.email }) : Promise.resolve(),
+      User.deleteOne({ _id: userId }),
+    ])
+
+    res.json({
+      success: true,
+      message: "Institution profile, account, and all posted jobs deleted permanently.",
+    })
+  } catch (error) {
+    console.error("[PROFILE] Delete institution error:", error.message)
+    res.status(500).json({ message: "Failed to delete institution profile: " + error.message })
   }
 }

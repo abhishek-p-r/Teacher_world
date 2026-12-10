@@ -40,6 +40,20 @@ exports.applyJob = async (req, res) => {
       return res.status(404).json({ message: "Job not found" })
     }
 
+    // Ensure the institution exists and both job and institution are active
+    const InstitutionProfile = require("../models/InstitutionProfile")
+    const institution = await InstitutionProfile.findById(job.institutionId)
+    if (!institution) {
+      return res.status(404).json({ message: "This institution no longer exists" })
+    }
+
+    if (job.status !== "active" || institution.status === "inactive") {
+      return res.status(400).json({
+        message: "This job is currently not active and not accepting applications.",
+        notActive: true,
+      })
+    }
+
     const application = new Application({
       jobId,
       teacherId: teacherProfile._id,

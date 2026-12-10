@@ -174,9 +174,11 @@ exports.createJob = async (req, res) => {
 
 exports.getJobs = async (req, res) => {
   try {
-    const { city, state, pinCode, subject, search, skip = 0, limit = 10 } = req.query
+    const { city, state, pinCode, subject, search, status, skip = 0, limit = 10 } = req.query
 
-    const filter = { status: "active" }
+    const filter = {
+      status: status ? status : { $in: ["active", "inactive", "closed"] },
+    }
 
     if (city) filter.city = city
     if (state) filter.state = state
@@ -186,15 +188,34 @@ exports.getJobs = async (req, res) => {
       filter.$or = [{ title: { $regex: search, $options: "i" } }, { description: { $regex: search, $options: "i" } }]
     }
 
-    const jobs = await Job.find(filter)
-      .populate("institutionId", "institutionName phoneNumber photo")
-      .skip(Number.parseInt(skip))
-      .limit(Number.parseInt(limit))
+    // Exclude jobs belonging to deleted institutions
+    const existingInstitutions = await InstitutionProfile.find({}).select("_id status").lean()
+    const instIds = existingInstitutions.map((inst) => inst._id)
+    filter.institutionId = { $in: instIds }
+
+    const parsedSkip = Math.max(0, Number.parseInt(skip) || 0)
+    const parsedLimit = Math.max(1, Number.parseInt(limit) || 10)
+
+    const rawJobs = await Job.find(filter)
+      .populate("institutionId", "institutionName phoneNumber photo status")
+      .skip(parsedSkip)
+      .limit(parsedLimit)
       .sort({ createdAt: -1 })
+
+    const jobs = rawJobs
+      .filter((job) => Boolean(job.institutionId))
+      .map((job) => {
+        const obj = job.toObject()
+        const isInstitutionActive = obj.institutionId?.status !== "inactive"
+        const isJobActive = obj.status === "active"
+        obj.canApply = isInstitutionActive && isJobActive
+        obj.effectiveStatus = obj.canApply ? "active" : "inactive"
+        return obj
+      })
 
     const total = await Job.countDocuments(filter)
 
-    res.json({ jobs, total, pages: Math.ceil(total / limit) })
+    res.json({ jobs, total, pages: Math.ceil(total / parsedLimit) })
   } catch (error) {
     res.status(500).json({ message: error.message })
   }
@@ -202,17 +223,26 @@ exports.getJobs = async (req, res) => {
 
 exports.getJobById = async (req, res) => {
   try {
-    const job = await Job.findById(req.params.id).populate("institutionId", "institutionName phoneNumber photo")
+    const job = await Job.findById(req.params.id).populate(
+      "institutionId",
+      "institutionName phoneNumber photo description status"
+    )
 
-    if (!job) {
-      return res.status(404).json({ message: "Job not found" })
+    if (!job || !job.institutionId) {
+      return res.status(404).json({ message: "Job not found or institution has been deleted" })
     }
 
     // Increment view count automatically
     job.viewCount += 1
     await job.save()
 
-    res.json(job)
+    const obj = job.toObject()
+    const isInstitutionActive = obj.institutionId?.status !== "inactive"
+    const isJobActive = obj.status === "active"
+    obj.canApply = isInstitutionActive && isJobActive
+    obj.effectiveStatus = obj.canApply ? "active" : "inactive"
+
+    res.json(obj)
   } catch (error) {
     res.status(500).json({ message: error.message })
   }
@@ -228,12 +258,12 @@ exports.nearbyJobs = async (req, res) => {
       return res.status(400).json({ message: "Latitude and longitude are required" })
     }
 
-    // First check if there are any jobs with coordinates
-    const jobsWithCoords = await Job.find({ coordinates: { $exists: true } }).limit(5)
-    console.log(`[NEARBY-JOBS] Jobs with coordinates found: ${jobsWithCoords.length}`)
+    const existingInstitutions = await InstitutionProfile.find({}).select("_id").lean()
+    const instIds = existingInstitutions.map((inst) => inst._id)
 
-    const jobs = await Job.find({
-      status: "active",
+    const rawJobs = await Job.find({
+      status: { $in: ["active", "inactive", "closed"] },
+      institutionId: { $in: instIds },
       coordinates: {
         $near: {
           $geometry: {
@@ -243,7 +273,18 @@ exports.nearbyJobs = async (req, res) => {
           $maxDistance: Number.parseInt(radius) * 1000, // Convert km to meters
         },
       },
-    }).populate("institutionId", "institutionName phoneNumber photo")
+    }).populate("institutionId", "institutionName phoneNumber photo status")
+
+    const jobs = rawJobs
+      .filter((job) => Boolean(job.institutionId))
+      .map((job) => {
+        const obj = job.toObject()
+        const isInstitutionActive = obj.institutionId?.status !== "inactive"
+        const isJobActive = obj.status === "active"
+        obj.canApply = isInstitutionActive && isJobActive
+        obj.effectiveStatus = obj.canApply ? "active" : "inactive"
+        return obj
+      })
 
     console.log(`[NEARBY-JOBS] Found ${jobs.length} nearby jobs`)
 
@@ -274,6 +315,7 @@ exports.updateJob = async (req, res) => {
       startDate,
       deadline,
       employmentType,
+      status,
       latitude,
       longitude,
     } = req.body
@@ -302,6 +344,12 @@ exports.updateJob = async (req, res) => {
     if (startDate !== undefined) job.startDate = normalizeOptionalDate(startDate)
     if (deadline !== undefined) job.deadline = normalizeOptionalDate(deadline)
     if (employmentType !== undefined) job.employmentType = normalizeEnumValue(employmentType, job.employmentType || "full-time")
+    if (status !== undefined) {
+      const normalizedStatus = String(status).trim().toLowerCase()
+      if (["active", "inactive", "closed", "archived"].includes(normalizedStatus)) {
+        job.status = normalizedStatus
+      }
+    }
     if (req.body.institutionRating !== undefined) job.institutionRating = normalizeOptionalNumber(req.body.institutionRating, job.institutionRating || 0)
     if (req.body.employeeCount !== undefined) job.employeeCount = normalizeOptionalNumber(req.body.employeeCount, job.employeeCount || 0)
 
@@ -346,6 +394,8 @@ exports.getJobsByInstitution = async (req, res) => {
           subject: job.subject,
           city: job.city,
           state: job.state,
+          salaryRange: job.salaryRange,
+          experienceRequired: job.experienceRequired,
         }
       })
     )

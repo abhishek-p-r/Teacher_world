@@ -57,9 +57,12 @@ exports.findNearbyJobs = async (req, res) => {
     if (pinCode) query.pinCode = pinCode;
 
     // Fetch jobs with populated institution data
-    const jobs = await Job.find(query)
-      .populate("institutionId", "institutionName address location")
+    // Fetch jobs with populated institution data (excluding deleted institutions)
+    const rawJobs = await Job.find(query)
+      .populate("institutionId", "institutionName address location status")
       .lean();
+
+    const jobs = rawJobs.filter((job) => Boolean(job.institutionId));
 
     if (!jobs || jobs.length === 0) {
       return res.json({ jobs: [], message: "No jobs found" });
@@ -130,9 +133,12 @@ exports.searchByLocation = async (req, res) => {
     let query = {};
     if (state) query.state = state;
 
-    const jobs = await Job.find(query)
-      .populate("institutionId", "institutionName address location")
+    // Fetch jobs with populated institution data (excluding deleted institutions)
+    const rawJobs = await Job.find(query)
+      .populate("institutionId", "institutionName address location status")
       .lean();
+
+    const jobs = rawJobs.filter((job) => Boolean(job.institutionId));
 
     if (!jobs || jobs.length === 0) {
       return res.json({

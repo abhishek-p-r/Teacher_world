@@ -31,6 +31,7 @@ export default function InstitutionEditJob() {
     startDate: "",
     deadline: "",
     employmentType: "full-time",
+    status: "active",
     institutionRating: "",
     employeeCount: "",
     latitude: "",
@@ -74,6 +75,7 @@ export default function InstitutionEditJob() {
         startDate: job.startDate ? job.startDate.split('T')[0] : "",
         deadline: job.deadline ? job.deadline.split('T')[0] : "",
         employmentType: (job.employmentType || "full-time").toLowerCase(),
+        status: (job.status || "active").toLowerCase(),
         institutionRating: job.institutionRating || "",
         employeeCount: job.employeeCount || "",
         latitude: job.coordinates?.coordinates?.[1] || "",
@@ -489,6 +491,19 @@ export default function InstitutionEditJob() {
                   placeholder="e.g., 50"
                   className="form-control"
                 />
+              </div>
+
+              <div>
+                <label style={{ display: "block", marginBottom: "0.5rem", fontWeight: "600" }}>Job Status</label>
+                <select
+                  value={formData.status}
+                  onChange={(e) => handleChange("status", e.target.value)}
+                  className="form-control"
+                >
+                  <option value="active">Active (Accepting Applications)</option>
+                  <option value="inactive">Not Active (Paused)</option>
+                  <option value="closed">Closed</option>
+                </select>
               </div>
             </div>
 

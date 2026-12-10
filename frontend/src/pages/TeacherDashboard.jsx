@@ -1023,13 +1023,42 @@ export default function TeacherDashboard() {
                         marginTop: "2rem",
                       }}
                     >
-                      {nearbyJobs.map((job) => (
+                      {nearbyJobs.map((job) => {
+                        const isJobActive =
+                          job.canApply !== undefined
+                            ? job.canApply
+                            : job.status === "active" && job.institutionId?.status !== "inactive"
+                        const salaryDisplay =
+                          job.salaryRange ||
+                          (job.salary?.min ? `₹${job.salary.min}${job.salary.max ? ` - ₹${job.salary.max}` : ""}` : "")
+                        const rawExp = job.experienceRequired ?? job.minExperience
+                        const expDisplay =
+                          rawExp !== undefined && rawExp !== null && String(rawExp).trim() !== ""
+                            ? (/year|yr/i.test(String(rawExp)) ? String(rawExp) : `${rawExp} years`)
+                            : ""
+
+                        return (
                         <div key={job._id} className="card" style={{ background: "white" }}>
-                          <div style={{ marginBottom: "1rem" }}>
-                            <h4 style={{ margin: "0 0 0.5rem", color: "#333" }}>{job.title}</h4>
-                            <p style={{ color: "#666", fontSize: "0.875rem", margin: "0" }}>
-                              {job.institutionId?.institutionName}
-                            </p>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "0.5rem", marginBottom: "1rem" }}>
+                            <div>
+                              <h4 style={{ margin: "0 0 0.5rem", color: "#333" }}>{job.title}</h4>
+                              <p style={{ color: "#666", fontSize: "0.875rem", margin: "0" }}>
+                                {job.institutionId?.institutionName}
+                              </p>
+                            </div>
+                            <span
+                              style={{
+                                background: isJobActive ? "#dcfce7" : "#f1f5f9",
+                                color: isJobActive ? "#166534" : "#64748b",
+                                padding: "0.25rem 0.6rem",
+                                borderRadius: "9999px",
+                                fontSize: "0.75rem",
+                                fontWeight: "600",
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              {isJobActive ? "Active" : "Not Active"}
+                            </span>
                           </div>
                           <div style={{ display: "flex", gap: "1rem", marginBottom: "1rem", flexWrap: "wrap" }}>
                             <span
@@ -1041,8 +1070,14 @@ export default function TeacherDashboard() {
                                 fontSize: "0.875rem",
                               }}
                             >
-                              <MapPin size={16} /> {job.location}
+                              <MapPin size={16} /> {job.location || job.city || "Location TBD"}
                             </span>
+                            {salaryDisplay && (
+                              <span style={{ color: "#666", fontSize: "0.875rem" }}>💰 {salaryDisplay}</span>
+                            )}
+                            {expDisplay && (
+                              <span style={{ color: "#666", fontSize: "0.875rem" }}>⏱️ {expDisplay}</span>
+                            )}
                             {job.distance && (
                               <span style={{ color: "#666", fontSize: "0.875rem" }}>📍 {job.distance}</span>
                             )}
@@ -1055,10 +1090,11 @@ export default function TeacherDashboard() {
                             className="btn btn-primary"
                             style={{ fontSize: "0.875rem", width: "100%", textAlign: "center" }}
                           >
-                            View Details
+                            {isJobActive ? "View & Apply" : "View Details (Not Active)"}
                           </Link>
                         </div>
-                      ))}
+                        )
+                      })}
                     </div>
                   )}
                 </div>

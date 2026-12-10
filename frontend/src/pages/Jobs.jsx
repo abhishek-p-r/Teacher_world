@@ -233,12 +233,26 @@ export default function Jobs() {
             />
           ) : (
             <div className="grid">
-              {jobs.map((job) => (
+              {jobs.map((job) => {
+                const isJobActive =
+                  job.canApply !== undefined
+                    ? job.canApply
+                    : job.status === "active" && job.institutionId?.status !== "inactive"
+                const salaryDisplay =
+                  job.salaryRange ||
+                  (job.salary?.min ? `₹${job.salary.min}${job.salary.max ? ` - ₹${job.salary.max}` : ""}` : "")
+                const expRaw = job.experienceRequired ?? job.minExperience
+                const expDisplay =
+                  expRaw !== undefined && expRaw !== null && String(expRaw).trim() !== ""
+                    ? (/year|yr/i.test(String(expRaw)) ? String(expRaw) : `${expRaw} years`)
+                    : ""
+
+                return (
                 <Link key={job._id} to={`/jobs/${job._id}`} style={{ textDecoration: "none" }}>
                   <div className="card" style={{ cursor: "pointer" }}>
-                    <div className="flex justify-between">
+                    <div className="flex justify-between" style={{ gap: "1rem", flexWrap: "wrap" }}>
                       <div style={{ flex: 1 }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.5rem" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.5rem", flexWrap: "wrap" }}>
                           {job.institutionId?.photo && (
                             <img
                               src={`${API_URL.replace('/api', '')}${job.institutionId.photo}`}
@@ -252,6 +266,18 @@ export default function Jobs() {
                             />
                           )}
                           <h3>{job.title}</h3>
+                          <span
+                            style={{
+                              padding: "0.2rem 0.6rem",
+                              borderRadius: "9999px",
+                              fontSize: "0.75rem",
+                              fontWeight: "600",
+                              background: isJobActive ? "#dcfce7" : "#f1f5f9",
+                              color: isJobActive ? "#166534" : "#64748b",
+                            }}
+                          >
+                            {isJobActive ? "Active" : "Not Active"}
+                          </span>
                         </div>
                         <p style={{ color: "#666", marginBottom: "1rem" }}>
                           {job.institutionId?.institutionName || "Institution"}
@@ -272,7 +298,7 @@ export default function Jobs() {
                               {job.distance && <span> ({job.distance.toFixed(1)} km)</span>}
                             </span>
                           )}
-                          {job.salary?.min && (
+                          {salaryDisplay && (
                             <span
                               style={{
                                 display: "flex",
@@ -282,7 +308,20 @@ export default function Jobs() {
                                 fontSize: "0.875rem",
                               }}
                             >
-                              <DollarSign size={16} /> ${job.salary.min}-${job.salary.max}
+                              <DollarSign size={16} /> {salaryDisplay}
+                            </span>
+                          )}
+                          {expDisplay && (
+                            <span
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: "0.25rem",
+                                color: "#666",
+                                fontSize: "0.875rem",
+                              }}
+                            >
+                              ⏱️ {expDisplay}
                             </span>
                           )}
                           {job.employmentType && (
@@ -305,12 +344,22 @@ export default function Jobs() {
                         </p>
                       </div>
                       <div style={{ textAlign: "right" }}>
-                        <button className="btn btn-primary btn-sm">View & Apply</button>
+                        {isJobActive ? (
+                          <button className="btn btn-primary btn-sm">View & Apply</button>
+                        ) : (
+                          <span
+                            className="btn btn-secondary btn-sm"
+                            style={{ background: "#e2e8f0", color: "#475569", cursor: "default" }}
+                          >
+                            Not Active
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>
                 </Link>
-              ))}
+                )
+              })}
             </div>
           )}
         </div>

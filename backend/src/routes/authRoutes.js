@@ -1,6 +1,7 @@
 const express = require("express")
 const router = express.Router()
 const authController = require("../controllers/authController")
+const { authenticateToken } = require("../middleware/auth")
 
 // Teacher Registration (supports both /register-teacher and /register)
 router.post("/register-teacher", authController.registerTeacher)
@@ -19,5 +20,6 @@ router.post("/reset-password", authController.resetPassword)
 router.post("/forgot-username", authController.forgotUsername)
 router.post("/verify-username-recovery", authController.verifyUsernameRecovery)
 router.post("/google/callback", authController.googleCallback)
+router.delete("/delete-account", authenticateToken, authController.deleteAccount)
 
 module.exports = router

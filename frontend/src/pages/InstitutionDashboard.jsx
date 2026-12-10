@@ -1255,6 +1255,72 @@ export default function InstitutionDashboard() {
     }
   }
 
+  // Handle toggle institution active/not-active status
+  const handleToggleInstitutionStatus = async () => {
+    const currentStatus = profile?.status === "inactive" ? "inactive" : "active"
+    const nextStatus = currentStatus === "active" ? "inactive" : "active"
+    try {
+      const response = await fetch(`${API_URL}/profile/institution/status`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ status: nextStatus }),
+      })
+      if (!response.ok) throw new Error("Failed to update status")
+      const data = await response.json()
+      setProfile((prev) => ({ ...(prev || {}), status: data.status || nextStatus }))
+      alert(`Institution status updated to: ${nextStatus === "active" ? "Active" : "Not Active"}`)
+    } catch (error) {
+      console.error("Failed to toggle institution status:", error)
+      alert("Failed to update institution status")
+    }
+  }
+
+  // Handle delete institution profile (and all posted jobs)
+  const handleDeleteInstitutionProfile = async () => {
+    if (
+      !confirm(
+        "Are you sure you want to delete your institution profile? This will permanently delete your account, profile, and ALL posted jobs from Browse Jobs."
+      )
+    ) {
+      return
+    }
+    try {
+      const response = await fetch(`${API_URL}/profile/institution`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      if (!response.ok) throw new Error("Failed to delete institution profile")
+      alert("Institution profile and all posted jobs have been deleted.")
+      logout(navigate)
+    } catch (error) {
+      console.error("Failed to delete institution profile:", error)
+      alert("Failed to delete institution profile")
+    }
+  }
+
+  // Handle toggle job active/not-active status
+  const handleToggleJobStatus = async (job) => {
+    const nextStatus = job.status === "active" ? "inactive" : "active"
+    try {
+      const response = await fetch(`${API_URL}/jobs/${job.id}`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ status: nextStatus }),
+      })
+      if (!response.ok) throw new Error("Failed to update job status")
+      fetchInstitutionJobs()
+    } catch (error) {
+      console.error("Failed to toggle job status:", error)
+      alert("Failed to update job status")
+    }
+  }
+
   // Handle edit job
   const handleEditJob = (jobId) => {
     navigate(`/institution/edit-job/${jobId}`)
@@ -1267,10 +1333,11 @@ export default function InstitutionDashboard() {
     }
 
     try {
-      await fetch(`${API_URL}/jobs/${jobId}`, {
+      const response = await fetch(`${API_URL}/jobs/${jobId}`, {
         method: "DELETE",
         headers: { Authorization: `Bearer ${token}` },
       })
+      if (!response.ok) throw new Error("Failed to delete job")
       alert("Job deleted successfully!")
       fetchInstitutionJobs() // Refresh the jobs list
     } catch (error) {
@@ -1399,19 +1466,53 @@ export default function InstitutionDashboard() {
                   {profile?.institutionName || "Institution Name"}
                 </h4>
                 <p style={{ color: "#666", fontSize: "0.875rem", margin: "0", textAlign: "center" }}>Premium Member</p>
-                <div style={{ marginTop: "0.75rem", textAlign: "center" }}>
+                <div style={{ marginTop: "0.75rem", textAlign: "center", display: "flex", flexDirection: "column", gap: "0.5rem", alignItems: "center" }}>
                   <span
                     style={{
-                      background: "#d4edda",
-                      color: "#155724",
+                      background: profile?.status === "inactive" ? "#fee2e2" : "#d4edda",
+                      color: profile?.status === "inactive" ? "#991b1b" : "#155724",
                       padding: "0.375rem 0.75rem",
                       borderRadius: "9999px",
                       fontSize: "0.75rem",
                       fontWeight: "600",
                     }}
                   >
-                    ✓ Verified
+                    {profile?.status === "inactive" ? "⏸ Not Active" : "✓ Active"}
                   </span>
+                  <button
+                    type="button"
+                    onClick={handleToggleInstitutionStatus}
+                    style={{
+                      padding: "0.35rem 0.75rem",
+                      fontSize: "0.75rem",
+                      fontWeight: "600",
+                      borderRadius: "6px",
+                      border: "1px solid #cbd5e1",
+                      background: "#f8fafc",
+                      color: "#1e293b",
+                      cursor: "pointer",
+                      width: "100%",
+                    }}
+                  >
+                    {profile?.status === "inactive" ? "Set Institution Active" : "Set Institution Not Active"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDeleteInstitutionProfile}
+                    style={{
+                      padding: "0.35rem 0.75rem",
+                      fontSize: "0.75rem",
+                      fontWeight: "600",
+                      borderRadius: "6px",
+                      border: "1px solid #fecaca",
+                      background: "#fef2f2",
+                      color: "#b91c1c",
+                      cursor: "pointer",
+                      width: "100%",
+                    }}
+                  >
+                    Delete Institution Profile
+                  </button>
                 </div>
               </div>
 
@@ -1754,26 +1855,32 @@ export default function InstitutionDashboard() {
                   ) : (
                     jobs.map((job) => (
                       <div key={job.id} className="card" style={{ background: "white" }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "1rem" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "0.5rem", marginBottom: "1rem" }}>
                           <div>
                             <h4 style={{ margin: "0 0 0.5rem" }}>{job.title}</h4>
                             <p style={{ color: "#666", fontSize: "0.875rem", margin: "0" }}>
                               {job.applications} applications received
                             </p>
                           </div>
-                          <span
+                          <button
+                            type="button"
+                            onClick={() => handleToggleJobStatus(job)}
+                            title="Click to toggle Active / Not Active"
                             style={{
-                              background: "#2ecc71",
+                              background: job.status === "active" ? "#2ecc71" : "#94a3b8",
                               color: "white",
                               padding: "0.375rem 0.75rem",
                               borderRadius: "9999px",
                               fontSize: "0.75rem",
                               fontWeight: "bold",
                               height: "fit-content",
+                              border: "none",
+                              cursor: "pointer",
+                              whiteSpace: "nowrap",
                             }}
                           >
-                            {job.status}
-                          </span>
+                            {job.status === "active" ? "Active" : "Not Active"}
+                          </button>
                         </div>
                         <div
                           style={{
@@ -1790,6 +1897,14 @@ export default function InstitutionDashboard() {
                           <div>
                             <p style={{ color: "#999", fontSize: "0.75rem", margin: "0" }}>DEADLINE</p>
                             <p style={{ color: "#333", fontSize: "0.875rem", margin: "0.25rem 0 0" }}>{job.deadline || "No deadline"}</p>
+                          </div>
+                          <div>
+                            <p style={{ color: "#999", fontSize: "0.75rem", margin: "0" }}>EXPERIENCE</p>
+                            <p style={{ color: "#333", fontSize: "0.875rem", margin: "0.25rem 0 0" }}>{job.experienceRequired || "Not specified"}</p>
+                          </div>
+                          <div>
+                            <p style={{ color: "#999", fontSize: "0.75rem", margin: "0" }}>SALARY</p>
+                            <p style={{ color: "#333", fontSize: "0.875rem", margin: "0.25rem 0 0" }}>{job.salaryRange || "Not specified"}</p>
                           </div>
                         </div>
                         <div style={{ display: "flex", gap: "0.5rem", marginTop: "1rem" }}>

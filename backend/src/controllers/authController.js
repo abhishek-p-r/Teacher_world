@@ -762,3 +762,37 @@ exports.googleCallback = async (req, res) => {
     res.status(500).json({ message: "Google login failed", error: error.message });
   }
 };
+
+exports.deleteAccount = async (req, res) => {
+  try {
+    const userId = req.user.userId;
+    const user = await User.findById(userId);
+    if (!user) {
+      return res.status(404).json({ message: "Account not found" });
+    }
+
+    if (user.role === "institution") {
+      return require("./profileController").deleteInstitutionProfile(req, res);
+    }
+
+    // Teacher / generic account cleanup
+    const Application = require("../models/Application");
+    const Interview = require("../models/Interview");
+    const teacherProfile = await TeacherProfile.findOne({ userId });
+    const teacherIds = [userId];
+    if (teacherProfile?._id) teacherIds.push(teacherProfile._id);
+
+    await Promise.all([
+      Application.deleteMany({ teacherId: { $in: teacherIds } }),
+      Interview.deleteMany({ teacher: { $in: teacherIds } }),
+      teacherProfile?._id ? TeacherProfile.deleteOne({ _id: teacherProfile._id }) : Promise.resolve(),
+      OtpToken.deleteMany({ email: user.email }),
+      User.deleteOne({ _id: userId }),
+    ]);
+
+    res.json({ success: true, message: "Account deleted successfully" });
+  } catch (err) {
+    console.error("deleteAccount error:", err);
+    res.status(500).json({ message: "Failed to delete account", error: err.message });
+  }
+};

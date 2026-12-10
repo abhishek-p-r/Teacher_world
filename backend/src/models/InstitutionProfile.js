@@ -35,10 +35,15 @@ const institutionProfileSchema = new mongoose.Schema({
   established: Number,
   website: String,
 
-  // Verification
+  // Verification & Hiring Status
   verified: {
     type: Boolean,
     default: false,
+  },
+  status: {
+    type: String,
+    enum: ["active", "inactive"],
+    default: "active",
   },
   verificationDocs: [String],
 

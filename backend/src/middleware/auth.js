@@ -81,20 +81,21 @@ const authenticateToken = async (req, res, next) => {
     req.user = decoded;
     console.log("Decoded token:", decoded);
 
+    // Ensure account still exists (prevents deleted accounts from using stale tokens)
+    const userExists = await User.findById(decoded.userId).select("_id name role").lean();
+    if (!userExists) {
+      return res.status(401).json({ message: "Account no longer exists" });
+    }
+
     // If the logged-in user is an institution, fetch (or auto-create) institution profile
     if (decoded.role === "institution") {
       try {
         let profile = await InstitutionProfile.findOne({ userId: decoded.userId });
 
         if (!profile) {
-          const user = await User.findById(decoded.userId);
-          if (!user) {
-            console.log("No institution user found for userId:", decoded.userId);
-            return res.status(403).json({ message: "Institution profile not found" });
-          }
           profile = await InstitutionProfile.create({
             userId: decoded.userId,
-            institutionName: (user.name || "Institution").trim(),
+            institutionName: (userExists.name || "Institution").trim(),
           });
           console.log("Auto-created missing institution profile:", profile._id);
         }
