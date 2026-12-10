@@ -7,6 +7,18 @@ const Interview = require("../models/Interview")
 const zoomController = require("./zoomController")
 const { logActivity } = require("../lib/activityLogger")
 
+const getFrontendBaseUrl = () =>
+  String(process.env.FRONTEND_URL || "https://teacher-world.vercel.app")
+    .split(",")[0]
+    .trim()
+    .replace(/\/+$/, "")
+
+const resolveAbsoluteZoomUrl = (url) => {
+  if (!url) return ""
+  if (/^https?:\/\//i.test(url)) return url
+  return `${getFrontendBaseUrl()}${url.startsWith("/") ? url : `/${url}`}`
+}
+
 exports.applyJob = async (req, res) => {
   try {
     const { jobId, coverLetter } = req.body
@@ -71,7 +83,59 @@ exports.applyJob = async (req, res) => {
 
     // Log user application action
     await logActivity({ userId, action: "job.apply", targetType: "Job", targetId: jobId, req })
-    res.status(201).json({ message: "Application submitted", application })
+
+    // Send confirmation email to teacher and alert email to institution
+    let emailStatus = { attempted: false, sent: false, recipient: null, error: null }
+    try {
+      const teacherUser = teacherProfile.userId ? await User.findById(teacherProfile.userId) : null
+      const teacherEmail = teacherUser?.email || teacherProfile?.email || ""
+      if (teacherEmail) {
+        const resTeacher = await sendStatusUpdate(
+          teacherEmail,
+          job.title,
+          "applied",
+          "Your application has been submitted successfully.",
+          institution.institutionName || "",
+          teacherProfile.name || "Teacher",
+          {
+            subject: `Application Submitted - ${job.title}`,
+            heading: "Application Submitted Successfully",
+            introHtml: `Thank you for applying for <strong>${job.title}</strong> at <strong>${institution.institutionName || "the institution"}</strong>.`,
+            textSummary: `Your application for ${job.title} at ${institution.institutionName || "the institution"} has been received.`,
+          }
+        )
+        emailStatus = {
+          attempted: true,
+          sent: Boolean(resTeacher?.success),
+          recipient: teacherEmail,
+          provider: resTeacher?.provider || null,
+          error: resTeacher?.success ? null : (resTeacher?.error || "Email delivery failed"),
+        }
+      }
+
+      const instUser = institution.userId ? await User.findById(institution.userId) : null
+      const instEmail = instUser?.email || institution.email || ""
+      if (instEmail) {
+        await sendStatusUpdate(
+          instEmail,
+          job.title,
+          "applied",
+          coverLetter ? `Cover Letter:\n${coverLetter}` : "A new candidate applied for this position.",
+          institution.institutionName || "",
+          institution.institutionName || "Hiring Team",
+          {
+            subject: `New Application Received - ${job.title} (${teacherProfile.name || "Teacher"})`,
+            heading: "New Candidate Application Received",
+            introHtml: `<strong>${teacherProfile.name || "A teacher"}</strong> has applied for <strong>${job.title}</strong>.`,
+            textSummary: `${teacherProfile.name || "A teacher"} applied for ${job.title}.`,
+          }
+        )
+      }
+    } catch (mailErr) {
+      console.error("[APPLY-JOB-EMAIL] Error:", mailErr.message)
+    }
+
+    res.status(201).json({ message: "Application submitted", application, emailStatus })
   } catch (error) {
     if (error.code === 11000) {
       return res.status(400).json({ message: "Already applied to this job", alreadyApplied: true })
@@ -265,42 +329,85 @@ exports.updateApplicationStatus = async (req, res) => {
       }
     }
 
-    // Respond immediately to client to avoid blocking
-    res.json({ message: "Status updated", application, interview: scheduledInterview })
+    // Send email notification to teacher before responding so delivery status is accurately reported
+    const teacherProfile = application.teacherId ? await TeacherProfile.findById(application.teacherId) : null
+    const teacherUser = teacherProfile?.userId ? await User.findById(teacherProfile.userId) : null
+    const InstitutionProfileLookup = require("../models/InstitutionProfile")
+    const institution = (await InstitutionProfileLookup.findById(job.institutionId)) || institutionProfile
+    const institutionName = institution?.institutionName || institutionProfile?.institutionName || ""
+    const recipientEmail = teacherUser?.email || teacherProfile?.email || ""
 
-    // Send email notification to teacher (await to catch immediate errors)
-    try {
-      const teacherProfile = await TeacherProfile.findById(application.teacherId)
-      const teacherUser = await User.findById(teacherProfile.userId)
+    let emailStatus = {
+      attempted: false,
+      sent: false,
+      recipient: recipientEmail || null,
+      provider: null,
+      error: recipientEmail ? null : "No valid email address found for applicant",
+    }
 
-      // Fetch institution name and logo URL from institution document
-      const InstitutionProfile = require("../models/InstitutionProfile")
-      const institution = await InstitutionProfile.findById(job.institutionId)
-
-      const institutionName = institution?.institutionName || ''
-      // Assuming institution photo field contains logo url, fallback to empty string
-      const institutionLogo = institution?.photo || ''
-
-          if (teacherUser && teacherUser.email) {
-            console.log("[EMAIL NOTIFICATION] Sending status update email to:", teacherUser.email)
-            try {
-              await sendStatusUpdate(teacherUser.email, job.title, status, notes, institutionName, teacherProfile.name, institutionLogo)
-              console.log("[EMAIL NOTIFICATION] Email sent successfully to:", teacherUser.email)
-            } catch (emailError) {
-              console.error("[EMAIL NOTIFICATION] Failed to send email:", emailError)
-            }
-          } else {
-            console.warn("[EMAIL NOTIFICATION] No valid email found for user:", teacherUser ? teacherUser._id : "unknown")
+    if (recipientEmail) {
+      console.log("[EMAIL NOTIFICATION] Sending status update email to:", recipientEmail)
+      try {
+        const emailResult = await sendStatusUpdate(
+          recipientEmail,
+          job.title,
+          status,
+          notes,
+          institutionName,
+          teacherProfile?.name || "Teacher",
+          {
+            institutionLogo: institution?.photo || "",
+            interviewDate: scheduledInterview?.scheduledDate || null,
+            zoomUrl: scheduledInterview?.zoomJoinUrl ? resolveAbsoluteZoomUrl(scheduledInterview.zoomJoinUrl) : "",
+            interviewerName: scheduledInterview?.interviewerName || "",
           }
+        )
+        if (emailResult && emailResult.success) {
+          console.log(`[EMAIL NOTIFICATION] Email sent via ${emailResult.provider || "mailer"} to: ${recipientEmail}`)
+          emailStatus = {
+            attempted: true,
+            sent: true,
+            recipient: recipientEmail,
+            provider: emailResult.provider || null,
+            error: null,
+          }
+        } else {
+          const failureReason = emailResult?.error || "All configured email providers failed"
+          console.error(`[EMAIL NOTIFICATION] Delivery failed for ${recipientEmail}:`, failureReason, emailResult?.attempts || [])
+          emailStatus = {
+            attempted: true,
+            sent: false,
+            recipient: recipientEmail,
+            provider: null,
+            error: failureReason,
+          }
+        }
+      } catch (emailError) {
+        console.error("[EMAIL NOTIFICATION] Unexpected error sending email:", emailError)
+        emailStatus = {
+          attempted: true,
+          sent: false,
+          recipient: recipientEmail,
+          provider: null,
+          error: emailError.message,
+        }
+      }
+    } else {
+      console.warn("[EMAIL NOTIFICATION] No valid email found for teacher:", teacherProfile ? teacherProfile._id : application.teacherId)
+    }
 
+    res.json({ message: "Status updated", application, interview: scheduledInterview, emailStatus })
+
+    // Send in-app welcome message, Socket.io events, and activity log
+    try {
       // Send automatic message if status is accepted
-      if (status === "accepted") {
+      if (status === "accepted" && teacherProfile?.userId) {
         const Message = require("../models/Message")
         const welcomeMessage = new Message({
           senderId: institutionProfile.userId, // Institution's user ID
           receiverId: teacherProfile.userId, // Teacher's user ID
           applicationId: application._id,
-          content: `Congratulations! Your application for the ${job.title} position at ${job.institutionId?.institutionName} has been accepted. Please check your messages for further details.`,
+          content: `Congratulations! Your application for the ${job.title} position at ${institutionName || "the institution"} has been accepted. Please check your messages for further details.`,
           messageType: "text",
         })
         await welcomeMessage.save()
@@ -318,12 +425,12 @@ exports.updateApplicationStatus = async (req, res) => {
 
       // Emit real-time update to teacher via Socket.io
       const io = global.io
-      if (io) {
+      if (io && teacherProfile?.userId) {
         io.to(teacherProfile.userId.toString()).emit("application_status_updated", {
           applicationId: application._id,
           newStatus: status,
           jobTitle: job.title,
-          institutionName: job.institutionId?.institutionName,
+          institutionName,
           updatedAt: application.updatedAt
         })
 
@@ -333,7 +440,7 @@ exports.updateApplicationStatus = async (req, res) => {
             applicationId: application._id,
             interviewId: scheduledInterview?._id,
             jobTitle: job.title,
-            institutionName: institution?.institutionName || "",
+            institutionName,
             scheduledAt: scheduledInterview?.scheduledDate || application.updatedAt,
             zoomJoinUrl: scheduledInterview?.zoomJoinUrl || null,
           })
@@ -382,7 +489,41 @@ exports.updateApplication = async (req, res) => {
     application.coverLetter = coverLetter
     await application.save()
 
-    res.json({ message: "Application updated", application })
+    let emailStatus = { attempted: false, sent: false, recipient: null, error: null }
+    try {
+      const job = await Job.findById(application.jobId)
+      const InstitutionProfile = require("../models/InstitutionProfile")
+      const institution = job ? await InstitutionProfile.findById(job.institutionId) : null
+      const instUser = institution?.userId ? await User.findById(institution.userId) : null
+      const instEmail = instUser?.email || institution?.email || ""
+      if (instEmail && job) {
+        const resInst = await sendStatusUpdate(
+          instEmail,
+          job.title,
+          application.status,
+          coverLetter ? `Updated Cover Letter:\n${coverLetter}` : "Applicant updated their application details.",
+          institution?.institutionName || "",
+          institution?.institutionName || "Hiring Team",
+          {
+            subject: `Application Updated - ${job.title} (${teacherProfile.name || "Teacher"})`,
+            heading: "Candidate Application Updated",
+            introHtml: `<strong>${teacherProfile.name || "An applicant"}</strong> updated their application for <strong>${job.title}</strong>.`,
+            textSummary: `${teacherProfile.name || "An applicant"} updated their application for ${job.title}.`,
+          }
+        )
+        emailStatus = {
+          attempted: true,
+          sent: Boolean(resInst?.success),
+          recipient: instEmail,
+          provider: resInst?.provider || null,
+          error: resInst?.success ? null : (resInst?.error || "Email delivery failed"),
+        }
+      }
+    } catch (mailErr) {
+      console.error("[UPDATE-APPLICATION-EMAIL] Error:", mailErr.message)
+    }
+
+    res.json({ message: "Application updated", application, emailStatus })
   } catch (error) {
     res.status(500).json({ message: error.message })
   }

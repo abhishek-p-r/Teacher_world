@@ -165,10 +165,16 @@ export default function InstitutionApplications() {
       console.log('Status update response:', response.data)
       fetchApplications()
       setShowStatusModal(false)
+      const emailStatus = response.data?.emailStatus
+      const emailNotice = emailStatus?.sent
+        ? `\nEmail notification sent to ${emailStatus.recipient}.`
+        : emailStatus?.attempted
+          ? `\nNote: Email delivery to ${emailStatus.recipient || "applicant"} failed (${emailStatus.error || "SMTP not configured"}).`
+          : ""
       if (newStatus === "interview-scheduled" && response.data?.interview) {
-        alert("Interview scheduled! A Zoom meeting room is now ready on your Dashboard and Interviews page.")
+        alert(`Interview scheduled! A Zoom meeting room is now ready on your Dashboard and Interviews page.${emailNotice}`)
       } else {
-        alert(`Status updated to ${getStatusLabel(newStatus)}`)
+        alert(`Status updated to ${getStatusLabel(newStatus)}${emailNotice}`)
       }
     } catch (error) {
       console.error("Failed to update status:", error.response?.data || error.message)

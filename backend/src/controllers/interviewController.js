@@ -1,5 +1,56 @@
 const Interview = require('../models/Interview');
+const User = require('../models/User');
 const zoomController = require('./zoomController');
+const { sendStatusUpdate } = require('../config/mailer');
+
+const getFrontendBaseUrl = () =>
+  String(process.env.FRONTEND_URL || 'https://teacher-world.vercel.app')
+    .split(',')[0]
+    .trim()
+    .replace(/\/+$/, '');
+
+const resolveAbsoluteZoomUrl = (url) => {
+  if (!url) return '';
+  if (/^https?:\/\//i.test(url)) return url;
+  return `${getFrontendBaseUrl()}${url.startsWith('/') ? url : `/${url}`}`;
+};
+
+const notifyTeacherInterviewEmail = async (interview, heading, statusLabel) => {
+  try {
+    const teacherUser = interview.teacher?.userId ? await User.findById(interview.teacher.userId) : null;
+    const recipientEmail = teacherUser?.email || interview.teacher?.email || '';
+    if (!recipientEmail) {
+      return { attempted: false, sent: false, recipient: null, error: 'No email found for teacher' };
+    }
+    const instName = interview.institution?.institutionName || 'Institution';
+    const zoomUrl = resolveAbsoluteZoomUrl(interview.zoomJoinUrl || `/zoom/${interview._id}`);
+    const resEmail = await sendStatusUpdate(
+      recipientEmail,
+      interview.position || 'Teaching Position',
+      statusLabel || interview.status || 'scheduled',
+      interview.notes || '',
+      instName,
+      interview.teacher?.name || 'Teacher',
+      {
+        heading,
+        subject: `${heading} - ${interview.position || 'TeacherWorld'}`,
+        interviewDate: interview.scheduledDate,
+        zoomUrl,
+        interviewerName: interview.interviewerName || '',
+      }
+    );
+    return {
+      attempted: true,
+      sent: Boolean(resEmail?.success),
+      recipient: recipientEmail,
+      provider: resEmail?.provider || null,
+      error: resEmail?.success ? null : (resEmail?.error || 'Email delivery failed'),
+    };
+  } catch (err) {
+    console.error('[INTERVIEW-EMAIL] Failed:', err.message);
+    return { attempted: true, sent: false, recipient: null, error: err.message };
+  }
+};
 
 // Create new interview
 exports.scheduleInterview = async (req, res) => {
@@ -99,9 +150,12 @@ exports.scheduleInterview = async (req, res) => {
       if (interview.institution?._id) io.to(interview.institution._id.toString()).emit("interview_scheduled", payload);
     }
 
+    const emailStatus = await notifyTeacherInterviewEmail(interview, 'Interview Scheduled', interview.status);
+
     res.status(201).json({
       ...interview.toObject(),
       zoomJoinUrl: interview.zoomJoinUrl,
+      emailStatus,
     });
   } catch (error) {
     console.error('Error scheduling interview:', error);
@@ -222,7 +276,9 @@ exports.updateInterview = async (req, res) => {
       io.to(interview.institution._id.toString()).emit("interviewUpdated", interview);
     }
 
-    res.json(interview);
+    const emailStatus = await notifyTeacherInterviewEmail(interview, 'Interview Updated', interview.status);
+
+    res.json({ ...interview.toObject(), emailStatus });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -282,7 +338,9 @@ exports.updateInterviewStatus = async (req, res) => {
       io.to(interview.institution._id.toString()).emit("interviewStatusUpdated", interview);
     }
 
-    res.json(interview);
+    const emailStatus = await notifyTeacherInterviewEmail(interview, 'Interview Status Updated', status);
+
+    res.json({ ...interview.toObject(), emailStatus });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
