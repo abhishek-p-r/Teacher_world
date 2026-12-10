@@ -284,11 +284,22 @@ exports.updateInterview = async (req, res) => {
   }
 };
 
-// Cancel (Delete) interview by ID
+// Cancel (Soft-delete) interview by ID so history is preserved for both teacher and institution
 exports.cancelInterview = async (req, res) => {
   try {
-    const interview = await Interview.findByIdAndDelete(req.params.id);
-    
+    const interview = await Interview.findByIdAndUpdate(
+      req.params.id,
+      {
+        status: 'cancelled',
+        deletedAt: new Date(),
+        deletedBy: req.user?.role || null,
+        updatedAt: new Date(),
+      },
+      { new: true }
+    )
+      .populate('teacher', 'name experience subjects photo userId')
+      .populate('institution', 'institutionName phoneNumber photo userId');
+
     if (!interview) {
       return res.status(404).json({ message: 'Interview not found' });
     }
@@ -296,14 +307,20 @@ exports.cancelInterview = async (req, res) => {
     // Emit socket event for cancel notifications
     const io = global.io;
     if (io) {
-      io.to(interview.teacher.toString()).emit("interviewCancelled", {
-        interviewId: interview._id,
-        message: 'Interview has been cancelled'
-      });
-      io.to(interview.institution.toString()).emit("interviewCancelled", {
-        interviewId: interview._id,
-        message: 'Interview has been cancelled'
-      });
+      const teacherRoom = (interview.teacher?._id || interview.teacher)?.toString();
+      const institutionRoom = (interview.institution?._id || interview.institution)?.toString();
+      if (teacherRoom) {
+        io.to(teacherRoom).emit("interviewCancelled", {
+          interviewId: interview._id,
+          message: 'Interview has been cancelled'
+        });
+      }
+      if (institutionRoom) {
+        io.to(institutionRoom).emit("interviewCancelled", {
+          interviewId: interview._id,
+          message: 'Interview has been cancelled'
+        });
+      }
     }
 
     res.json({ message: 'Interview cancelled', interview });

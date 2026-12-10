@@ -102,6 +102,15 @@ const interviewSchema = new mongoose.Schema({
     type: Date,
     default: null,
   },
+  deletedAt: {
+    type: Date,
+    default: null,
+  },
+  deletedBy: {
+    type: String,
+    enum: ['institution', 'teacher', 'admin', null],
+    default: null,
+  },
 });
 
 // Update the updatedAt field before saving

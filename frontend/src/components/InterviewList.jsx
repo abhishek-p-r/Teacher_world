@@ -127,7 +127,11 @@ const InterviewList = ({ interviews, onJoinLiveInterview, onUpdateStatus, viewer
     return timeDiff >= -7200000 && timeDiff <= 3600000;
   };
 
-  if (!interviews || interviews.length === 0) {
+  const visibleInterviews = (interviews || []).filter(
+    (iv) => !iv.deletedAt && iv.status !== 'cancelled'
+  );
+
+  if (visibleInterviews.length === 0) {
     return (
       <div style={{
         textAlign: 'center',
@@ -145,7 +149,7 @@ const InterviewList = ({ interviews, onJoinLiveInterview, onUpdateStatus, viewer
 
   return (
     <>
-      {interviews.map((interview) => {
+      {visibleInterviews.map((interview) => {
         const displayTitle =
           viewerRole === 'teacher'
             ? (interview.institution?.institutionName || interview.institution?.name || 'Institution')

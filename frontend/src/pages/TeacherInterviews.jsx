@@ -78,16 +78,17 @@ export default function TeacherInterviews() {
     return timeDiff <= 30 * 60 * 1000
   }
 
+  const isActiveInterview = (interview) =>
+    !interview.deletedAt &&
+    ["accepted", "scheduled", "pending", "rescheduled"].includes(interview.status)
+
   const liveInterviews = interviews.filter(
-    (interview) =>
-      isLiveInterview(interview.scheduledDate) &&
-      ["accepted", "scheduled", "pending", "rescheduled"].includes(interview.status)
+    (interview) => isLiveInterview(interview.scheduledDate) && isActiveInterview(interview)
   )
   const upcomingInterviews = interviews.filter(
-    (interview) =>
-      !isLiveInterview(interview.scheduledDate) ||
-      !["accepted", "scheduled", "pending", "rescheduled"].includes(interview.status)
+    (interview) => !isLiveInterview(interview.scheduledDate) && isActiveInterview(interview)
   )
+  const historyInterviews = interviews.filter((interview) => !isActiveInterview(interview))
 
   return (
     <div style={{ background: "#f9fafb", minHeight: "100vh" }}>
@@ -331,6 +332,64 @@ export default function TeacherInterviews() {
                           </a>
                         )}
                       </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+            {!loading && !error && historyInterviews.length > 0 && (
+              <div style={{ marginTop: "2.5rem" }}>
+                <h3 style={{ marginBottom: "1rem", color: "#333" }}>Interview History</h3>
+                <div
+                  className="grid"
+                  style={{ gridTemplateColumns: "repeat(auto-fill, minmax(350px, 1fr))", gap: "1.5rem" }}
+                >
+                  {historyInterviews.map((interview) => (
+                    <div key={interview._id} className="card" style={{ background: "#f8fafc", border: "1px solid #e2e8f0" }}>
+                      <div style={{ marginBottom: "1rem" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "0.5rem" }}>
+                          <h4 style={{ margin: "0", color: "#333", fontSize: "1.1rem" }}>
+                            Interview with {interview.institution?.institutionName || "Institution"}
+                          </h4>
+                          <span
+                            style={{
+                              background: getStatusColor(interview.status),
+                              color: "white",
+                              padding: "0.375rem 0.75rem",
+                              borderRadius: "9999px",
+                              fontSize: "0.75rem",
+                              fontWeight: "bold",
+                              textTransform: "capitalize",
+                            }}
+                          >
+                            {interview.deletedAt ? "Deleted" : getStatusLabel(interview.status)}
+                          </span>
+                        </div>
+                        <p style={{ color: "#666", fontSize: "0.875rem", margin: "0.25rem 0" }}>
+                          Position: {interview.position || "Not specified"}
+                        </p>
+                        <p style={{ color: "#666", fontSize: "0.875rem", margin: "0.25rem 0" }}>
+                          Scheduled: {new Date(interview.scheduledDate).toLocaleString()}
+                        </p>
+                        {interview.interviewerName && (
+                          <p style={{ color: "#666", fontSize: "0.875rem", margin: "0.25rem 0" }}>
+                            Interviewer: {interview.interviewerName}
+                          </p>
+                        )}
+                        {interview.deletedAt && (
+                          <p style={{ color: "#b91c1c", fontSize: "0.8rem", margin: "0.25rem 0" }}>
+                            Deleted on: {new Date(interview.deletedAt).toLocaleString()}
+                          </p>
+                        )}
+                      </div>
+
+                      {interview.notes && (
+                        <div style={{ padding: "0.75rem", background: "white", borderRadius: "0.5rem" }}>
+                          <p style={{ color: "#666", fontSize: "0.875rem", margin: "0", fontStyle: "italic" }}>
+                            Notes: {interview.notes}
+                          </p>
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
