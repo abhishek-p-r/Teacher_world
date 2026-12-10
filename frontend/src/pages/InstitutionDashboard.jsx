@@ -1943,60 +1943,60 @@ export default function InstitutionDashboard() {
                   ) : (
                     jobs.map((job) => (
                       <div key={job.id} className="card" style={{ background: "white" }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "0.5rem", marginBottom: "1rem" }}>
-                          <div>
-                            <h4 style={{ margin: "0 0 0.5rem" }}>{job.title}</h4>
-                            <p style={{ color: "#666", fontSize: "0.875rem", margin: "0" }}>
-                              {job.applications} applications received
-                            </p>
-                          </div>
-                          <div
-                            role="group"
-                            aria-label="Job status toggle bar"
+                        <div style={{ marginBottom: "0.75rem" }}>
+                          <h4 style={{ margin: "0 0 0.35rem" }}>{job.title}</h4>
+                          <p style={{ color: "#666", fontSize: "0.875rem", margin: "0" }}>
+                            {job.applications} applications received
+                          </p>
+                        </div>
+                        <div
+                          role="group"
+                          aria-label="Job status toggle bar"
+                          style={{
+                            display: "flex",
+                            background: "#e2e8f0",
+                            borderRadius: "9999px",
+                            padding: "4px",
+                            gap: "4px",
+                            marginBottom: "1rem",
+                          }}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => handleToggleJobStatus(job, "active")}
                             style={{
-                              display: "inline-flex",
-                              background: "#e2e8f0",
+                              flex: 1,
+                              background: job.status === "active" ? "#16a34a" : "transparent",
+                              color: job.status === "active" ? "white" : "#475569",
+                              padding: "0.35rem 0.75rem",
                               borderRadius: "9999px",
-                              padding: "3px",
-                              gap: "2px",
-                              flexShrink: 0,
+                              fontSize: "0.8rem",
+                              fontWeight: "600",
+                              border: "none",
+                              cursor: "pointer",
+                              whiteSpace: "nowrap",
                             }}
                           >
-                            <button
-                              type="button"
-                              onClick={() => handleToggleJobStatus(job, "active")}
-                              style={{
-                                background: job.status === "active" ? "#16a34a" : "transparent",
-                                color: job.status === "active" ? "white" : "#475569",
-                                padding: "0.25rem 0.6rem",
-                                borderRadius: "9999px",
-                                fontSize: "0.75rem",
-                                fontWeight: "bold",
-                                border: "none",
-                                cursor: "pointer",
-                                whiteSpace: "nowrap",
-                              }}
-                            >
-                              Active
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleToggleJobStatus(job, "inactive")}
-                              style={{
-                                background: job.status !== "active" ? "#dc2626" : "transparent",
-                                color: job.status !== "active" ? "white" : "#475569",
-                                padding: "0.25rem 0.6rem",
-                                borderRadius: "9999px",
-                                fontSize: "0.75rem",
-                                fontWeight: "bold",
-                                border: "none",
-                                cursor: "pointer",
-                                whiteSpace: "nowrap",
-                              }}
-                            >
-                              Not Active
-                            </button>
-                          </div>
+                            ✓ Active
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleJobStatus(job, "inactive")}
+                            style={{
+                              flex: 1,
+                              background: job.status !== "active" ? "#dc2626" : "transparent",
+                              color: job.status !== "active" ? "white" : "#475569",
+                              padding: "0.35rem 0.75rem",
+                              borderRadius: "9999px",
+                              fontSize: "0.8rem",
+                              fontWeight: "600",
+                              border: "none",
+                              cursor: "pointer",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            ⏸ Not Active
+                          </button>
                         </div>
                         <div
                           style={{

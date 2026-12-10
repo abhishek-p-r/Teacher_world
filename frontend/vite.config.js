@@ -9,6 +9,11 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react()],
+    css: {
+      postcss: {
+        plugins: [],
+      },
+    },
     define: {
       "import.meta.env.VITE_API_URL": JSON.stringify(resolvedApiUrl),
     },
