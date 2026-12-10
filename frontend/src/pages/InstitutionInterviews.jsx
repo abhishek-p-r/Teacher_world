@@ -78,6 +78,7 @@ export default function InstitutionInterviews() {
   const [interviews, setInterviews] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
+  const [deletingId, setDeletingId] = useState(null)
   const token = localStorage.getItem("accessToken")
   const navigate = useNavigate()
 
@@ -103,6 +104,24 @@ export default function InstitutionInterviews() {
       console.error("Interviews fetch error:", error)
     } finally {
       setLoading(false)
+    }
+  }
+
+  const handleDeleteInterview = async (interviewId) => {
+    if (!window.confirm("Are you sure you want to delete this interview?")) return
+
+    try {
+      setDeletingId(interviewId)
+      await axios.delete(`${API_URL}/interviews/${interviewId}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      setInterviews((prev) => prev.filter((item) => item._id !== interviewId))
+    } catch (err) {
+      const message = err.response?.data?.message || err.message || "Failed to delete interview"
+      alert(message)
+      console.error("Delete interview error:", err)
+    } finally {
+      setDeletingId(null)
     }
   }
 
@@ -272,6 +291,22 @@ export default function InstitutionInterviews() {
                             View Recording
                           </a>
                         )}
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteInterview(interview._id)}
+                          disabled={deletingId === interview._id}
+                          className="btn"
+                          style={{
+                            fontSize: "0.875rem",
+                            background: "#ef4444",
+                            color: "white",
+                            border: "none",
+                            cursor: deletingId === interview._id ? "not-allowed" : "pointer",
+                            opacity: deletingId === interview._id ? 0.7 : 1,
+                          }}
+                        >
+                          {deletingId === interview._id ? "Deleting..." : "🗑️ Delete"}
+                        </button>
                       </div>
                     </div>
                   ))}
@@ -390,6 +425,22 @@ export default function InstitutionInterviews() {
                             View Recording
                           </a>
                         )}
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteInterview(interview._id)}
+                          disabled={deletingId === interview._id}
+                          className="btn"
+                          style={{
+                            fontSize: "0.875rem",
+                            background: "#ef4444",
+                            color: "white",
+                            border: "none",
+                            cursor: deletingId === interview._id ? "not-allowed" : "pointer",
+                            opacity: deletingId === interview._id ? 0.7 : 1,
+                          }}
+                        >
+                          {deletingId === interview._id ? "Deleting..." : "🗑️ Delete"}
+                        </button>
                       </div>
                     </div>
                   ))}
