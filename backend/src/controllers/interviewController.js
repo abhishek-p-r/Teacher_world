@@ -3,6 +3,23 @@ const User = require('../models/User');
 const zoomController = require('./zoomController');
 const { sendStatusUpdate } = require('../config/mailer');
 
+const INTERVIEW_POPULATE = [
+  {
+    path: 'teacher',
+    select: 'name email phone photo bio experience subjects classesLevel specializations skills degrees resumeUrl expectedSalary city state country currentAddress userId',
+    populate: { path: 'userId', select: 'email' },
+  },
+  {
+    path: 'institution',
+    select: 'institutionName phoneNumber photo address city state country type website userId',
+    populate: { path: 'userId', select: 'email' },
+  },
+  {
+    path: 'jobId',
+    select: 'title subject jobType employmentType salaryRange salary experienceRequired location city state status',
+  },
+];
+
 const getFrontendBaseUrl = () =>
   String(process.env.FRONTEND_URL || 'https://teacher-world.vercel.app')
     .split(',')[0]
@@ -85,6 +102,7 @@ exports.scheduleInterview = async (req, res) => {
         : null;
 
     // Create interview with Zoom integration
+    const initialStatus = ['pending', 'scheduled', 'accepted'].includes(status) ? status : 'accepted';
     const interview = new Interview({
       teacher,
       institution,
@@ -93,17 +111,23 @@ exports.scheduleInterview = async (req, res) => {
       position,
       notes,
       interviewerName,
-      status: ['pending', 'scheduled', 'accepted'].includes(status) ? status : 'accepted',
+      status: initialStatus,
       interviewType: 'zoom',
       meetingMode: externalLink ? 'zoom-external' : 'in-app',
       zoomJoinUrl: externalLink || undefined,
+      actionHistory: [
+        {
+          action: 'scheduled',
+          status: initialStatus,
+          actorRole: req.user?.role || 'institution',
+          note: notes || 'Interview scheduled',
+          timestamp: new Date(),
+        },
+      ],
     });
 
     await interview.save();
-    await interview.populate([
-      { path: 'teacher', select: 'name experience subjects photo userId' },
-      { path: 'institution', select: 'institutionName phoneNumber photo userId' },
-    ]);
+    await interview.populate(INTERVIEW_POPULATE);
 
     if (!externalLink) {
       // Create Zoom / in-app Zoom meeting room for the interview
@@ -221,14 +245,7 @@ exports.getInterviews = async (req, res) => {
     if (institutionId) query.institution = institutionId;
 
     const interviews = await Interview.find(query)
-      .populate({
-        path: 'teacher',
-        select: 'name experience subjects photo userId'
-      })
-      .populate({
-        path: 'institution',
-        select: 'institutionName phoneNumber photo'
-      })
+      .populate(INTERVIEW_POPULATE)
       .sort({ scheduledDate: 1 })
       .exec();
 
@@ -239,12 +256,60 @@ exports.getInterviews = async (req, res) => {
   }
 };
 
+// Get interview history for authenticated user (teacher or institution)
+exports.getInterviewHistory = async (req, res) => {
+  try {
+    const userId = req.user.userId;
+    const userRole = req.user.role;
+    const includeAll = req.query.includeAll === 'true';
+
+    let ownerFilter = null;
+
+    if (userRole === 'teacher') {
+      const teacherProfile = await require('../models/TeacherProfile').findOne({ userId });
+      if (!teacherProfile) {
+        return res.json([]);
+      }
+      ownerFilter = { teacher: teacherProfile._id };
+    } else if (userRole === 'institution') {
+      const institutionProfile = await require('../models/InstitutionProfile').findOne({ userId });
+      if (!institutionProfile) {
+        return res.json([]);
+      }
+      ownerFilter = { institution: institutionProfile._id };
+    } else {
+      return res.status(403).json({ message: 'Unauthorized role for interview history' });
+    }
+
+    const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    const query = includeAll
+      ? ownerFilter
+      : {
+          ...ownerFilter,
+          $or: [
+            { deletedAt: { $ne: null } },
+            { status: { $in: ['cancelled', 'completed', 'rejected'] } },
+            { scheduledDate: { $lt: twoHoursAgo } },
+          ],
+        };
+
+    const interviews = await Interview.find(query)
+      .populate(INTERVIEW_POPULATE)
+      .sort({ deletedAt: -1, updatedAt: -1, scheduledDate: -1 })
+      .exec();
+
+    res.json(interviews);
+  } catch (error) {
+    console.error('Error fetching interview history:', error);
+    res.status(500).json({ message: error.message });
+  }
+};
+
 // Get single interview by ID
 exports.getInterviewById = async (req, res) => {
   try {
     const interview = await Interview.findById(req.params.id)
-      .populate('teacher', 'name experience subjects photo userId')
-      .populate('institution', 'institutionName phoneNumber photo userId');
+      .populate(INTERVIEW_POPULATE);
     
     if (!interview) {
       return res.status(404).json({ message: 'Interview not found' });
@@ -259,11 +324,28 @@ exports.getInterviewById = async (req, res) => {
 // Update interview by ID
 exports.updateInterview = async (req, res) => {
   try {
+    const updatePayload = { ...req.body, updatedAt: new Date() };
+    delete updatePayload.actionHistory;
+    if (req.body?.status === 'completed' && !req.body?.completedAt) {
+      updatePayload.completedAt = new Date();
+    }
+
     const interview = await Interview.findByIdAndUpdate(
       req.params.id,
-      req.body,
+      {
+        $set: updatePayload,
+        $push: {
+          actionHistory: {
+            action: 'updated',
+            status: req.body?.status || null,
+            actorRole: req.user?.role || null,
+            note: req.body?.notes || 'Interview details updated',
+            timestamp: new Date(),
+          },
+        },
+      },
       { new: true }
-    ).populate('teacher institution');
+    ).populate(INTERVIEW_POPULATE);
 
     if (!interview) {
       return res.status(404).json({ message: 'Interview not found' });
@@ -272,8 +354,8 @@ exports.updateInterview = async (req, res) => {
     // Emit socket event for update notifications
     const io = global.io;
     if (io) {
-      io.to(interview.teacher._id.toString()).emit("interviewUpdated", interview);
-      io.to(interview.institution._id.toString()).emit("interviewUpdated", interview);
+      if (interview.teacher?._id) io.to(interview.teacher._id.toString()).emit("interviewUpdated", interview);
+      if (interview.institution?._id) io.to(interview.institution._id.toString()).emit("interviewUpdated", interview);
     }
 
     const emailStatus = await notifyTeacherInterviewEmail(interview, 'Interview Updated', interview.status);
@@ -287,18 +369,28 @@ exports.updateInterview = async (req, res) => {
 // Cancel (Soft-delete) interview by ID so history is preserved for both teacher and institution
 exports.cancelInterview = async (req, res) => {
   try {
+    const now = new Date();
     const interview = await Interview.findByIdAndUpdate(
       req.params.id,
       {
-        status: 'cancelled',
-        deletedAt: new Date(),
-        deletedBy: req.user?.role || null,
-        updatedAt: new Date(),
+        $set: {
+          status: 'cancelled',
+          deletedAt: now,
+          deletedBy: req.user?.role || null,
+          updatedAt: now,
+        },
+        $push: {
+          actionHistory: {
+            action: 'deleted',
+            status: 'cancelled',
+            actorRole: req.user?.role || null,
+            note: 'Interview removed/cancelled',
+            timestamp: now,
+          },
+        },
       },
       { new: true }
-    )
-      .populate('teacher', 'name experience subjects photo userId')
-      .populate('institution', 'institutionName phoneNumber photo userId');
+    ).populate(INTERVIEW_POPULATE);
 
     if (!interview) {
       return res.status(404).json({ message: 'Interview not found' });
@@ -338,11 +430,30 @@ exports.updateInterviewStatus = async (req, res) => {
       return res.status(400).json({ message: 'Invalid status' });
     }
 
+    const now = new Date();
+    const statusUpdate = { status, updatedAt: now };
+    if (status === 'completed') statusUpdate.completedAt = now;
+    if (status === 'cancelled') {
+      statusUpdate.deletedAt = now;
+      statusUpdate.deletedBy = req.user?.role || null;
+    }
+
     const interview = await Interview.findByIdAndUpdate(
       req.params.id,
-      { status, updatedAt: new Date() },
+      {
+        $set: statusUpdate,
+        $push: {
+          actionHistory: {
+            action: status,
+            status,
+            actorRole: req.user?.role || null,
+            note: `Status changed to ${status}`,
+            timestamp: now,
+          },
+        },
+      },
       { new: true }
-    ).populate('teacher institution');
+    ).populate(INTERVIEW_POPULATE);
 
     if (!interview) {
       return res.status(404).json({ message: 'Interview not found' });
@@ -351,8 +462,8 @@ exports.updateInterviewStatus = async (req, res) => {
     // Emit socket event for status update
     const io = global.io;
     if (io) {
-      io.to(interview.teacher._id.toString()).emit("interviewStatusUpdated", interview);
-      io.to(interview.institution._id.toString()).emit("interviewStatusUpdated", interview);
+      if (interview.teacher?._id) io.to(interview.teacher._id.toString()).emit("interviewStatusUpdated", interview);
+      if (interview.institution?._id) io.to(interview.institution._id.toString()).emit("interviewStatusUpdated", interview);
     }
 
     const emailStatus = await notifyTeacherInterviewEmail(interview, 'Interview Status Updated', status);

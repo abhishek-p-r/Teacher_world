@@ -285,6 +285,15 @@ exports.updateApplicationStatus = async (req, res) => {
             interviewerName: interviewerName || institutionProfile.institutionName || "Hiring Team",
             interviewType: "zoom",
             meetingMode: externalLink ? "zoom-external" : "in-app",
+            actionHistory: [
+              {
+                action: "scheduled",
+                status: "accepted",
+                actorRole: "institution",
+                note: notes || "Interview scheduled from application review",
+                timestamp: new Date(),
+              },
+            ],
           })
           await scheduledInterview.save()
         } else {
@@ -293,6 +302,16 @@ exports.updateApplicationStatus = async (req, res) => {
           if (interviewerName) scheduledInterview.interviewerName = interviewerName
           scheduledInterview.status = "accepted"
           scheduledInterview.interviewType = "zoom"
+          scheduledInterview.actionHistory = [
+            ...(scheduledInterview.actionHistory || []),
+            {
+              action: "rescheduled",
+              status: "accepted",
+              actorRole: "institution",
+              note: notes || "Interview updated from application review",
+              timestamp: new Date(),
+            },
+          ]
         }
 
         if (externalLink) {

@@ -11,6 +11,7 @@ router.post('/', interviewController.scheduleInterview);
 
 // Get all interviews (filter by teacher or institution via query params)
 router.get('/', interviewController.getInterviews);
+router.get('/history', interviewController.getInterviewHistory);
 router.get('/institution', interviewController.getInterviews);
 router.get('/teacher', interviewController.getInterviews);
 

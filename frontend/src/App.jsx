@@ -5,7 +5,9 @@ import Home from "./pages/Home"
 import LoginTeacher from "./pages/LoginTeacher"
 import RegisterTeacher from "./pages/RegisterTeacher"
 import TeacherInterviews from "./pages/TeacherInterviews"
+import TeacherInterviewHistory from "./pages/TeacherInterviewHistory"
 import InstitutionInterviews from "./pages/InstitutionInterviews"
+import InstitutionInterviewHistory from "./pages/InstitutionInterviewHistory"
 
 import LoginInstitution from "./pages/LoginInstitution"
 import RegisterInstitution from "./pages/RegisterInstitution"
@@ -72,6 +74,7 @@ function App() {
         <Route path="/teacher/analytics" element={<TeacherAnalytics />} />
         <Route path="/teacher/notifications" element={<TeacherNotifications />} />
         <Route path="/teacher/interviews" element={<TeacherInterviews />} />
+        <Route path="/teacher/interviews/history" element={<TeacherInterviewHistory />} />
         <Route path="/teacher/settings" element={<TeacherSettings />} />
         <Route path="/teacher/jobs/:jobId" element={<TeacherJobDetail />} />
 
@@ -103,7 +106,9 @@ function App() {
 
         {/* NEW INTERVIEW PAGE */}
         <Route path="/teacher-interviews" element={<TeacherInterviews />} />
+        <Route path="/teacher-interviews/history" element={<TeacherInterviewHistory />} />
         <Route path="/institution/interviews" element={<InstitutionInterviews />} />
+        <Route path="/institution/interviews/history" element={<InstitutionInterviewHistory />} />
 
         {/* Redirects */}
         <Route path="/teacher/dashboard" element={<Navigate to="/dashboard/teacher" replace />} />

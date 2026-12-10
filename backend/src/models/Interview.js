@@ -111,6 +111,30 @@ const interviewSchema = new mongoose.Schema({
     enum: ['institution', 'teacher', 'admin', null],
     default: null,
   },
+  actionHistory: [
+    {
+      action: {
+        type: String,
+        required: true,
+      },
+      status: {
+        type: String,
+        default: null,
+      },
+      actorRole: {
+        type: String,
+        default: null,
+      },
+      note: {
+        type: String,
+        default: '',
+      },
+      timestamp: {
+        type: Date,
+        default: Date.now,
+      },
+    },
+  ],
 });
 
 // Update the updatedAt field before saving
