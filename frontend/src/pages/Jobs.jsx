@@ -18,6 +18,7 @@ export default function Jobs() {
   const [useLocation, setUseLocation] = useState(false)
   const [userLocation, setUserLocation] = useState(null)
   const [viewMode, setViewMode] = useState("list") // "list" or "map"
+  const [statusFilter, setStatusFilter] = useState("all") // "all", "active", "inactive"
   const mapRef = useRef(null)
 
   useEffect(() => {
@@ -31,21 +32,22 @@ export default function Jobs() {
         (error) => {
           console.error("Geolocation error:", error)
           // Fallback to regular job search when geolocation fails
-          fetchJobs()
+          fetchJobs(searchQuery, selectedCity, statusFilter)
         },
       )
     } else {
-      fetchJobs()
+      fetchJobs(searchQuery, selectedCity, statusFilter)
     }
   }, [useLocation])
 
-  const fetchJobs = async (search = "", city = "") => {
+  const fetchJobs = async (search = "", city = "", status = statusFilter) => {
     setLoading(true)
     try {
       const response = await axios.get(`${API_URL}/jobs`, {
         params: {
           search: search || undefined,
           city: city || undefined,
+          status: status && status !== "all" ? status : undefined,
           limit: 50,
         },
       })
@@ -66,7 +68,7 @@ export default function Jobs() {
       setJobs(response.data.jobs)
     } catch (error) {
       console.error("[v0] Nearby search failed:", error)
-      fetchJobs()
+      fetchJobs(searchQuery, selectedCity, statusFilter)
     } finally {
       setLoading(false)
     }
@@ -77,9 +79,27 @@ export default function Jobs() {
     if (useLocation && userLocation) {
       searchNearbyJobs(userLocation.latitude, userLocation.longitude)
     } else {
-      fetchJobs(searchQuery, selectedCity)
+      fetchJobs(searchQuery, selectedCity, statusFilter)
     }
   }
+
+  const handleStatusFilterChange = (nextStatus) => {
+    setStatusFilter(nextStatus)
+    if (!(useLocation && userLocation)) {
+      fetchJobs(searchQuery, selectedCity, nextStatus)
+    }
+  }
+
+  const isJobEffectivelyActive = (job) =>
+    job.canApply !== undefined
+      ? job.canApply
+      : job.status === "active" && job.institutionId?.status !== "inactive"
+
+  const displayedJobs = jobs.filter((job) => {
+    if (statusFilter === "active") return isJobEffectivelyActive(job)
+    if (statusFilter === "inactive") return !isJobEffectivelyActive(job)
+    return true
+  })
 
   return (
     <div>
@@ -161,16 +181,57 @@ export default function Jobs() {
       {/* View Toggle Section */}
       <section style={{ padding: "1rem 0", backgroundColor: "#f8f9fa", borderBottom: "1px solid #e9ecef" }}>
         <div className="container">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "1rem" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.75rem" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "1rem", flexWrap: "wrap" }}>
               <span style={{ fontSize: "0.875rem", color: "#666" }}>
-                {jobs.length} job{jobs.length !== 1 ? 's' : ''} found
+                {displayedJobs.length} job{displayedJobs.length !== 1 ? 's' : ''} found
                 {userLocation && (
                   <span style={{ marginLeft: "0.5rem", color: "#1a5490" }}>
                     📍 Near {userLocation.latitude.toFixed(2)}, {userLocation.longitude.toFixed(2)}
                   </span>
                 )}
               </span>
+
+              {/* Active / Not Active Segmented Filter Bar */}
+              <div
+                role="group"
+                aria-label="Filter jobs by active status"
+                style={{
+                  display: "inline-flex",
+                  backgroundColor: "#e2e8f0",
+                  borderRadius: "9999px",
+                  padding: "3px",
+                  gap: "2px",
+                }}
+              >
+                {[
+                  { key: "all", label: "All Jobs", activeBg: "#1a5490", activeColor: "#fff" },
+                  { key: "active", label: "✓ Active", activeBg: "#16a34a", activeColor: "#fff" },
+                  { key: "inactive", label: "⏸ Not Active", activeBg: "#dc2626", activeColor: "#fff" },
+                ].map((opt) => {
+                  const selected = statusFilter === opt.key
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => handleStatusFilterChange(opt.key)}
+                      style={{
+                        border: "none",
+                        borderRadius: "9999px",
+                        padding: "0.3rem 0.85rem",
+                        fontSize: "0.8rem",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                        backgroundColor: selected ? opt.activeBg : "transparent",
+                        color: selected ? opt.activeColor : "#475569",
+                        transition: "all 0.15s ease",
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  )
+                })}
+              </div>
             </div>
             <div style={{ display: "flex", gap: "0.5rem" }}>
               <button
@@ -216,13 +277,13 @@ export default function Jobs() {
               <Loader className="animate-spin" size={40} style={{ margin: "0 auto" }} />
               <p style={{ marginTop: "1rem" }}>Loading jobs...</p>
             </div>
-          ) : jobs.length === 0 ? (
+          ) : displayedJobs.length === 0 ? (
             <div className="card text-center">
-              <p>No jobs found. Try different search criteria or adjust the location radius.</p>
+              <p>No jobs found. Try different search criteria, status filter, or adjust the location radius.</p>
             </div>
           ) : viewMode === "map" ? (
             <JobsMapView
-              jobs={jobs}
+              jobs={displayedJobs}
               city={selectedCity}
               state=""
               country=""
@@ -233,11 +294,8 @@ export default function Jobs() {
             />
           ) : (
             <div className="grid">
-              {jobs.map((job) => {
-                const isJobActive =
-                  job.canApply !== undefined
-                    ? job.canApply
-                    : job.status === "active" && job.institutionId?.status !== "inactive"
+              {displayedJobs.map((job) => {
+                const isJobActive = isJobEffectivelyActive(job)
                 const salaryDisplay =
                   job.salaryRange ||
                   (job.salary?.min ? `₹${job.salary.min}${job.salary.max ? ` - ₹${job.salary.max}` : ""}` : "")

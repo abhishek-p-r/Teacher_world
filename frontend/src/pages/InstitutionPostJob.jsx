@@ -30,6 +30,7 @@ export default function InstitutionPostJob() {
     startDate: "",
     deadline: "",
     employmentType: "full-time",
+    status: "active",
     institutionRating: "",
     employeeCount: "",
     latitude: "",
@@ -429,6 +430,56 @@ export default function InstitutionPostJob() {
                   <option value="freelance">Freelance</option>
                   <option value="remote">Remote</option>
                 </select>
+              </div>
+
+              <div>
+                <label style={{ display: "block", marginBottom: "0.5rem", fontWeight: "600" }}>Job Status</label>
+                <div
+                  role="group"
+                  aria-label="Job active status bar"
+                  style={{
+                    display: "flex",
+                    background: "#e2e8f0",
+                    borderRadius: "9999px",
+                    padding: "4px",
+                    gap: "4px",
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleChange("status", "active")}
+                    style={{
+                      flex: 1,
+                      padding: "0.45rem 0.75rem",
+                      borderRadius: "9999px",
+                      border: "none",
+                      fontWeight: "600",
+                      fontSize: "0.85rem",
+                      cursor: "pointer",
+                      background: formData.status !== "inactive" ? "#16a34a" : "transparent",
+                      color: formData.status !== "inactive" ? "white" : "#475569",
+                    }}
+                  >
+                    ✓ Active
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleChange("status", "inactive")}
+                    style={{
+                      flex: 1,
+                      padding: "0.45rem 0.75rem",
+                      borderRadius: "9999px",
+                      border: "none",
+                      fontWeight: "600",
+                      fontSize: "0.85rem",
+                      cursor: "pointer",
+                      background: formData.status === "inactive" ? "#dc2626" : "transparent",
+                      color: formData.status === "inactive" ? "white" : "#475569",
+                    }}
+                  >
+                    ⏸ Not Active
+                  </button>
+                </div>
               </div>
 
               <div>

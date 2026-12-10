@@ -134,6 +134,11 @@ exports.createJob = async (req, res) => {
       return res.status(400).json({ message: "Latitude and longitude are required" })
     }
 
+    const requestedStatus =
+      typeof req.body.status === "string" && req.body.status.trim().toLowerCase() === "inactive"
+        ? "inactive"
+        : "active"
+
     const jobData = {
       institutionId,
       title: String(title).trim(),
@@ -153,6 +158,7 @@ exports.createJob = async (req, res) => {
       startDate: normalizeOptionalDate(startDate),
       deadline: normalizeOptionalDate(deadline),
       employmentType: normalizeEnumValue(employmentType, "full-time"),
+      status: requestedStatus,
       institutionRating: normalizeOptionalNumber(req.body.institutionRating, 0),
       employeeCount: normalizeOptionalNumber(req.body.employeeCount, 0),
       coordinates: {
@@ -176,9 +182,8 @@ exports.getJobs = async (req, res) => {
   try {
     const { city, state, pinCode, subject, search, status, skip = 0, limit = 10 } = req.query
 
-    const filter = {
-      status: status ? status : { $in: ["active", "inactive", "closed"] },
-    }
+    const normalizedStatusFilter = typeof status === "string" ? status.trim().toLowerCase() : ""
+    const filter = {}
 
     if (city) filter.city = city
     if (state) filter.state = state
@@ -190,8 +195,34 @@ exports.getJobs = async (req, res) => {
 
     // Exclude jobs belonging to deleted institutions
     const existingInstitutions = await InstitutionProfile.find({}).select("_id status").lean()
-    const instIds = existingInstitutions.map((inst) => inst._id)
-    filter.institutionId = { $in: instIds }
+    const allInstIds = existingInstitutions.map((inst) => inst._id)
+    const activeInstIds = existingInstitutions.filter((inst) => inst.status !== "inactive").map((inst) => inst._id)
+    const inactiveInstIds = existingInstitutions.filter((inst) => inst.status === "inactive").map((inst) => inst._id)
+
+    if (normalizedStatusFilter === "active") {
+      filter.institutionId = { $in: activeInstIds }
+      filter.status = "active"
+    } else if (normalizedStatusFilter === "inactive" || normalizedStatusFilter === "not-active") {
+      const inactiveCondition = {
+        $or: [
+          { institutionId: { $in: allInstIds }, status: { $in: ["inactive", "closed"] } },
+          { institutionId: { $in: inactiveInstIds }, status: { $in: ["active", "inactive", "closed"] } },
+        ],
+      }
+      if (filter.$or) {
+        const searchOr = filter.$or
+        delete filter.$or
+        filter.$and = [{ $or: searchOr }, inactiveCondition]
+      } else {
+        filter.$or = inactiveCondition.$or
+      }
+    } else if (normalizedStatusFilter) {
+      filter.institutionId = { $in: allInstIds }
+      filter.status = normalizedStatusFilter
+    } else {
+      filter.institutionId = { $in: allInstIds }
+      filter.status = { $in: ["active", "inactive", "closed"] }
+    }
 
     const parsedSkip = Math.max(0, Number.parseInt(skip) || 0)
     const parsedLimit = Math.max(1, Number.parseInt(limit) || 10)

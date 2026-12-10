@@ -208,14 +208,52 @@ export default function InstitutionSettings() {
                 </div>
                 <div>
                   <label style={{ display: "block", marginBottom: "0.5rem", fontWeight: "600" }}>Hiring Status</label>
-                  <select
-                    value={settings.status || "active"}
-                    onChange={(e) => handleStatusChange(e.target.value)}
-                    className="form-control"
+                  <div
+                    role="group"
+                    aria-label="Institution hiring status bar"
+                    style={{
+                      display: "flex",
+                      background: "#e2e8f0",
+                      borderRadius: "9999px",
+                      padding: "4px",
+                      gap: "4px",
+                    }}
                   >
-                    <option value="active">Active (Accepting Applications)</option>
-                    <option value="inactive">Not Active (Paused)</option>
-                  </select>
+                    <button
+                      type="button"
+                      onClick={() => handleStatusChange("active")}
+                      style={{
+                        flex: 1,
+                        padding: "0.5rem 0.75rem",
+                        borderRadius: "9999px",
+                        border: "none",
+                        fontWeight: "600",
+                        fontSize: "0.85rem",
+                        cursor: "pointer",
+                        background: (settings.status || "active") === "active" ? "#16a34a" : "transparent",
+                        color: (settings.status || "active") === "active" ? "white" : "#475569",
+                      }}
+                    >
+                      ✓ Active (Accepting Applications)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleStatusChange("inactive")}
+                      style={{
+                        flex: 1,
+                        padding: "0.5rem 0.75rem",
+                        borderRadius: "9999px",
+                        border: "none",
+                        fontWeight: "600",
+                        fontSize: "0.85rem",
+                        cursor: "pointer",
+                        background: settings.status === "inactive" ? "#dc2626" : "transparent",
+                        color: settings.status === "inactive" ? "white" : "#475569",
+                      }}
+                    >
+                      ⏸ Not Active (Paused)
+                    </button>
+                  </div>
                 </div>
               </div>
               {editMode && (

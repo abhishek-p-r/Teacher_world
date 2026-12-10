@@ -1255,10 +1255,16 @@ export default function InstitutionDashboard() {
     }
   }
 
-  // Handle toggle institution active/not-active status
-  const handleToggleInstitutionStatus = async () => {
+  // Handle set/toggle institution active/not-active status
+  const handleToggleInstitutionStatus = async (requestedStatus) => {
     const currentStatus = profile?.status === "inactive" ? "inactive" : "active"
-    const nextStatus = currentStatus === "active" ? "inactive" : "active"
+    const nextStatus =
+      requestedStatus === "active" || requestedStatus === "inactive"
+        ? requestedStatus
+        : currentStatus === "active"
+          ? "inactive"
+          : "active"
+    if (nextStatus === currentStatus) return
     try {
       const response = await fetch(`${API_URL}/profile/institution/status`, {
         method: "PATCH",
@@ -1301,9 +1307,16 @@ export default function InstitutionDashboard() {
     }
   }
 
-  // Handle toggle job active/not-active status
-  const handleToggleJobStatus = async (job) => {
-    const nextStatus = job.status === "active" ? "inactive" : "active"
+  // Handle set/toggle job active/not-active status
+  const handleToggleJobStatus = async (job, requestedStatus) => {
+    const currentStatus = job.status === "active" ? "active" : "inactive"
+    const nextStatus =
+      requestedStatus === "active" || requestedStatus === "inactive"
+        ? requestedStatus
+        : currentStatus === "active"
+          ? "inactive"
+          : "active"
+    if (nextStatus === currentStatus) return
     try {
       const response = await fetch(`${API_URL}/jobs/${job.id}`, {
         method: "PUT",
@@ -1467,35 +1480,55 @@ export default function InstitutionDashboard() {
                 </h4>
                 <p style={{ color: "#666", fontSize: "0.875rem", margin: "0", textAlign: "center" }}>Premium Member</p>
                 <div style={{ marginTop: "0.75rem", textAlign: "center", display: "flex", flexDirection: "column", gap: "0.5rem", alignItems: "center" }}>
-                  <span
+                  <div
+                    role="group"
+                    aria-label="Institution active status"
                     style={{
-                      background: profile?.status === "inactive" ? "#fee2e2" : "#d4edda",
-                      color: profile?.status === "inactive" ? "#991b1b" : "#155724",
-                      padding: "0.375rem 0.75rem",
-                      borderRadius: "9999px",
-                      fontSize: "0.75rem",
-                      fontWeight: "600",
-                    }}
-                  >
-                    {profile?.status === "inactive" ? "⏸ Not Active" : "✓ Active"}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleToggleInstitutionStatus}
-                    style={{
-                      padding: "0.35rem 0.75rem",
-                      fontSize: "0.75rem",
-                      fontWeight: "600",
-                      borderRadius: "6px",
-                      border: "1px solid #cbd5e1",
-                      background: "#f8fafc",
-                      color: "#1e293b",
-                      cursor: "pointer",
+                      display: "flex",
                       width: "100%",
+                      background: "#e2e8f0",
+                      borderRadius: "9999px",
+                      padding: "3px",
+                      gap: "3px",
                     }}
                   >
-                    {profile?.status === "inactive" ? "Set Institution Active" : "Set Institution Not Active"}
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleInstitutionStatus("active")}
+                      style={{
+                        flex: 1,
+                        padding: "0.35rem 0.5rem",
+                        fontSize: "0.75rem",
+                        fontWeight: "600",
+                        borderRadius: "9999px",
+                        border: "none",
+                        background: profile?.status !== "inactive" ? "#16a34a" : "transparent",
+                        color: profile?.status !== "inactive" ? "white" : "#475569",
+                        cursor: "pointer",
+                        transition: "all 0.15s ease",
+                      }}
+                    >
+                      ✓ Active
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleInstitutionStatus("inactive")}
+                      style={{
+                        flex: 1,
+                        padding: "0.35rem 0.5rem",
+                        fontSize: "0.75rem",
+                        fontWeight: "600",
+                        borderRadius: "9999px",
+                        border: "none",
+                        background: profile?.status === "inactive" ? "#dc2626" : "transparent",
+                        color: profile?.status === "inactive" ? "white" : "#475569",
+                        cursor: "pointer",
+                        transition: "all 0.15s ease",
+                      }}
+                    >
+                      ⏸ Not Active
+                    </button>
+                  </div>
                   <button
                     type="button"
                     onClick={handleDeleteInstitutionProfile}
@@ -1697,14 +1730,69 @@ export default function InstitutionDashboard() {
 
             {/* Main Content */}
             <div>
-              {/* Welcome Message */}
-              <div style={{ marginBottom: "2rem", padding: "1.5rem", background: "white", borderRadius: "0.5rem", border: "1px solid #e0e0e0" }}>
-                <h2 style={{ marginBottom: "0.5rem" }}>
-                  Welcome back, {profile?.institutionName || 'Institution'}! 👋
-                </h2>
-                <p style={{ color: "#666", fontSize: "0.9rem", margin: "0" }}>
-                  Ready to find great teachers? You have {jobs.length} active job postings and growing applications coming in.
-                </p>
+              {/* Welcome Message & Hiring Status Bar */}
+              <div style={{ marginBottom: "2rem", padding: "1.5rem", background: "white", borderRadius: "0.5rem", border: "1px solid #e0e0e0", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "1rem" }}>
+                <div>
+                  <h2 style={{ marginBottom: "0.5rem" }}>
+                    Welcome back, {profile?.institutionName || 'Institution'}! 👋
+                  </h2>
+                  <p style={{ color: "#666", fontSize: "0.9rem", margin: "0" }}>
+                    {profile?.status === "inactive"
+                      ? "Your institution is currently Not Active — jobs appear in Browse Jobs without Apply options."
+                      : `Ready to find great teachers? You have ${jobs.filter((j) => j.status === "active").length} active job postings accepting applications.`}
+                  </p>
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "0.35rem" }}>
+                  <span style={{ fontSize: "0.75rem", fontWeight: "600", color: "#64748b", textTransform: "uppercase" }}>
+                    Institution Status
+                  </span>
+                  <div
+                    role="group"
+                    aria-label="Institution hiring status bar"
+                    style={{
+                      display: "inline-flex",
+                      background: "#e2e8f0",
+                      borderRadius: "9999px",
+                      padding: "4px",
+                      gap: "4px",
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleToggleInstitutionStatus("active")}
+                      style={{
+                        padding: "0.4rem 1rem",
+                        fontSize: "0.85rem",
+                        fontWeight: "600",
+                        borderRadius: "9999px",
+                        border: "none",
+                        background: profile?.status !== "inactive" ? "#16a34a" : "transparent",
+                        color: profile?.status !== "inactive" ? "white" : "#475569",
+                        cursor: "pointer",
+                        transition: "all 0.15s ease",
+                      }}
+                    >
+                      ✓ Active
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleInstitutionStatus("inactive")}
+                      style={{
+                        padding: "0.4rem 1rem",
+                        fontSize: "0.85rem",
+                        fontWeight: "600",
+                        borderRadius: "9999px",
+                        border: "none",
+                        background: profile?.status === "inactive" ? "#dc2626" : "transparent",
+                        color: profile?.status === "inactive" ? "white" : "#475569",
+                        cursor: "pointer",
+                        transition: "all 0.15s ease",
+                      }}
+                    >
+                      ⏸ Not Active
+                    </button>
+                  </div>
+                </div>
               </div>
 
               {/* Stats Cards */}
@@ -1862,25 +1950,53 @@ export default function InstitutionDashboard() {
                               {job.applications} applications received
                             </p>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => handleToggleJobStatus(job)}
-                            title="Click to toggle Active / Not Active"
+                          <div
+                            role="group"
+                            aria-label="Job status toggle bar"
                             style={{
-                              background: job.status === "active" ? "#2ecc71" : "#94a3b8",
-                              color: "white",
-                              padding: "0.375rem 0.75rem",
+                              display: "inline-flex",
+                              background: "#e2e8f0",
                               borderRadius: "9999px",
-                              fontSize: "0.75rem",
-                              fontWeight: "bold",
-                              height: "fit-content",
-                              border: "none",
-                              cursor: "pointer",
-                              whiteSpace: "nowrap",
+                              padding: "3px",
+                              gap: "2px",
+                              flexShrink: 0,
                             }}
                           >
-                            {job.status === "active" ? "Active" : "Not Active"}
-                          </button>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleJobStatus(job, "active")}
+                              style={{
+                                background: job.status === "active" ? "#16a34a" : "transparent",
+                                color: job.status === "active" ? "white" : "#475569",
+                                padding: "0.25rem 0.6rem",
+                                borderRadius: "9999px",
+                                fontSize: "0.75rem",
+                                fontWeight: "bold",
+                                border: "none",
+                                cursor: "pointer",
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              Active
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleJobStatus(job, "inactive")}
+                              style={{
+                                background: job.status !== "active" ? "#dc2626" : "transparent",
+                                color: job.status !== "active" ? "white" : "#475569",
+                                padding: "0.25rem 0.6rem",
+                                borderRadius: "9999px",
+                                fontSize: "0.75rem",
+                                fontWeight: "bold",
+                                border: "none",
+                                cursor: "pointer",
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              Not Active
+                            </button>
+                          </div>
                         </div>
                         <div
                           style={{
