@@ -36,7 +36,8 @@ export default function LoginTeacher() {
 
     try {
       const response = await axios.post(`${API_URL}/auth/login`, {
-        ...formData,
+        email: formData.email.trim().toLowerCase(),
+        password: formData.password,
         role: "teacher",
       })
       localStorage.setItem("accessToken", response.data.accessToken)
@@ -49,13 +50,15 @@ export default function LoginTeacher() {
         localStorage.removeItem("redirectAfterLogin")
         navigate(redirectPath)
       } else {
-        navigate("/dashboard/teacher")
+        const target = response.data.user?.role === "institution" ? "/dashboard/institution" : "/dashboard/teacher"
+        navigate(target)
       }
     } catch (err) {
-      if (err.response?.status === 403 && err.response?.data?.requiresVerification) {
+      const errMsg = err.response?.data?.message || ""
+      if (err.response?.status === 403 && (err.response?.data?.requiresVerification || /not verified/i.test(errMsg))) {
         setNeedsVerification(true)
       }
-      setError(err.response?.data?.message || "Login failed. Please try again.")
+      setError(errMsg || (err.code === "ERR_NETWORK" ? "Cannot reach server. Please check your connection." : "Login failed. Please try again."))
     } finally {
       setLoading(false)
     }
@@ -83,10 +86,11 @@ export default function LoginTeacher() {
         localStorage.removeItem("redirectAfterLogin")
         navigate(redirectPath)
       } else {
-        navigate("/dashboard/teacher")
+        const target = response.data.user?.role === "institution" ? "/dashboard/institution" : "/dashboard/teacher"
+        navigate(target)
       }
     } catch (err) {
-      setError("Google login failed. Please try again.")
+      setError(err.response?.data?.message || "Google login failed. Please try again.")
     } finally {
       setLoading(false)
     }
@@ -260,7 +264,7 @@ export default function LoginTeacher() {
             </button>
           </form>
 
-          {GoogleLogin && (
+          {GoogleLogin && import.meta.env.VITE_GOOGLE_CLIENT_ID && (
             <>
               <div style={{ margin: "1.5rem 0", textAlign: "center", color: "#999" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: "1rem" }}>
@@ -271,7 +275,6 @@ export default function LoginTeacher() {
               </div>
               <div style={{ marginBottom: "1.5rem" }}>
                 <GoogleLogin
-                  clientId={import.meta.env.VITE_GOOGLE_CLIENT_ID}
                   onSuccess={handleGoogleSuccess}
                   onError={() => setError("Google login failed")}
                 />

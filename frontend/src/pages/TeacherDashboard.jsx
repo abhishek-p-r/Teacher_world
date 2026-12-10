@@ -392,7 +392,7 @@ export default function TeacherDashboard() {
   useEffect(() => {
     const load = async () => {
       if (!token) {
-        navigate("/login")
+        navigate("/login-teacher")
         return
       }
 

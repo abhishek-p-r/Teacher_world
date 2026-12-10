@@ -8,12 +8,16 @@ export default function SocialCallback() {
   const [searchParams] = useSearchParams()
 
   useEffect(() => {
-    const token = searchParams.get("token")
-    const type = searchParams.get("type")
+    const token = searchParams.get("accessToken") || searchParams.get("token")
+    const refreshToken = searchParams.get("refreshToken")
+    const type = searchParams.get("type") || "teacher"
 
     if (token) {
-      localStorage.setItem("token", token)
-      localStorage.setItem("userType", type)
+      localStorage.setItem("accessToken", token)
+      if (refreshToken) {
+        localStorage.setItem("refreshToken", refreshToken)
+      }
+      localStorage.setItem("user", JSON.stringify({ role: type }))
 
       if (type === "teacher") {
         navigate("/dashboard/teacher")

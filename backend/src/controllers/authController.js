@@ -498,8 +498,10 @@ exports.login = async (req, res) => {
     }
 
     if (!user.password) {
-      // Password not set, can't authenticate with password
-      return res.status(401).json({ message: "Invalid credentials" });
+      // Password not set (e.g. Google Sign-In account)
+      return res.status(401).json({
+        message: "This account uses Google Sign-In. Please sign in with Google or use Forgot Password to set a password.",
+      });
     }
     
     const isMatch = await user.comparePassword(password);
@@ -611,6 +613,7 @@ exports.resetPassword = async (req, res) => {
     if (!user) return res.status(404).json({ message: "User not found" });
 
     user.password = newPassword;
+    user.verified = true;
     await user.save();
     logActivity({ userId: user._id, email: normalizedEmail, action: "reset.password", req });
     res.json({ message: "Password reset successful" });
@@ -626,12 +629,13 @@ exports.forgotUsername = async (req, res) => {
     const { email } = req.body;
     if (!email) return res.status(400).json({ message: "Email required" });
 
-    const user = await User.findOne({ email });
+    const normalizedEmail = normalizeEmailAddress(email);
+    const user = await User.findOne({ email: normalizedEmail });
     if (!user) return res.status(404).json({ message: "User not found" });
 
     // Here we assume username is same as email or implement logic as needed
-    logActivity({ userId: user._id, email, action: "forgot.username", req });
-    res.json({ message: `Your username is ${user.email}` });
+    logActivity({ userId: user._id, email: normalizedEmail, action: "forgot.username", req });
+    res.json({ message: `Your username is ${user.email}`, username: user.email });
   } catch (err) {
     console.error("forgotUsername error:", err);
     res.status(500).json({ message: "Failed to retrieve username", error: err.message });
@@ -657,23 +661,24 @@ exports.googleCallback = async (req, res) => {
       return res.status(400).json({ message: "Token and role are required" });
     }
 
-    const ticket = await client.verifyIdToken({
-      idToken: token,
-      audience: process.env.GOOGLE_CLIENT_ID || "",
-    });
+    const verifyOptions = { idToken: token };
+    if (process.env.GOOGLE_CLIENT_ID) {
+      verifyOptions.audience = process.env.GOOGLE_CLIENT_ID;
+    }
+    const ticket = await client.verifyIdToken(verifyOptions);
     const payload = ticket.getPayload();
-    const email = payload.email;
-    const name = payload.name;
+    const normalizedEmail = normalizeEmailAddress(payload?.email);
+    const name = payload?.name;
 
-    if (!email || !name) {
+    if (!normalizedEmail || !name) {
       return res.status(400).json({ message: "Invalid token payload" });
     }
 
-    let user = await User.findOne({ email, role });
+    let user = await User.findOne({ email: normalizedEmail });
 
     if (!user) {
       user = new User({
-        email,
+        email: normalizedEmail,
         name,
         role,
         verified: true,
@@ -686,12 +691,15 @@ exports.googleCallback = async (req, res) => {
       } else if (role === "institution") {
         await InstitutionProfile.create({ userId: user._id, institutionName: name });
       }
+    } else if (!user.verified) {
+      user.verified = true;
+      await user.save();
     }
 
     const accessToken = generateAccessToken(user._id, user.role);
     const refreshToken = generateRefreshToken(user._id);
     const userPayload = await ensureInstitutionProfileAndBuildUserPayload(user, name);
-    logActivity({ userId: user._id, email, action: "google.login", req });
+    logActivity({ userId: user._id, email: normalizedEmail, action: "google.login", req });
 
     res.json({
       message: "Login successful",

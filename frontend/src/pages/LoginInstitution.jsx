@@ -41,19 +41,22 @@ export default function LoginInstitution() {
 
     try {
       const response = await axios.post(`${API_URL}/auth/login`, {
-        ...formData,
+        email: formData.email.trim().toLowerCase(),
+        password: formData.password,
         role: "institution",
       })
       localStorage.setItem("accessToken", response.data.accessToken)
       localStorage.setItem("refreshToken", response.data.refreshToken)
       localStorage.setItem("user", JSON.stringify(response.data.user))
 
-      navigate("/dashboard/institution")
+      const target = response.data.user?.role === "teacher" ? "/dashboard/teacher" : "/dashboard/institution"
+      navigate(target)
     } catch (err) {
-      if (err.response?.status === 403 && err.response?.data?.requiresVerification) {
+      const errMsg = err.response?.data?.message || ""
+      if (err.response?.status === 403 && (err.response?.data?.requiresVerification || /not verified/i.test(errMsg))) {
         setNeedsVerification(true)
       }
-      setError(err.response?.data?.message || "Login failed. Please try again.")
+      setError(errMsg || (err.code === "ERR_NETWORK" ? "Cannot reach server. Please check your connection." : "Login failed. Please try again."))
     } finally {
       setLoading(false)
     }
@@ -75,9 +78,10 @@ export default function LoginInstitution() {
       localStorage.setItem("refreshToken", response.data.refreshToken)
       localStorage.setItem("user", JSON.stringify(response.data.user))
 
-      navigate("/dashboard/institution")
+      const target = response.data.user?.role === "teacher" ? "/dashboard/teacher" : "/dashboard/institution"
+      navigate(target)
     } catch (err) {
-      setError("Google login failed. Please try again.")
+      setError(err.response?.data?.message || "Google login failed. Please try again.")
     } finally {
       setLoading(false)
     }
@@ -251,6 +255,7 @@ export default function LoginInstitution() {
             </button>
           </form>
 
+{GoogleLogin && import.meta.env.VITE_GOOGLE_CLIENT_ID && (
 <>
   <div style={{ margin: "1.5rem 0", textAlign: "center", color: "#999" }}>
     <div style={{ display: "flex", alignItems: "center", gap: "1rem" }}>
@@ -263,6 +268,7 @@ export default function LoginInstitution() {
     <GoogleLogin onSuccess={handleGoogleSuccess} onError={() => setError("Google login failed")} />
   </div>
 </>
+)}
 
           <p style={{ textAlign: "center", marginTop: "1.5rem", color: "#666", fontSize: "0.9rem" }}>
             Don't have an account?{" "}

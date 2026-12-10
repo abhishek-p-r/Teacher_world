@@ -5,8 +5,10 @@ import "./styles.css";
 import { GoogleOAuthProvider } from "@react-oauth/google";
 import { BrowserRouter } from "react-router-dom";
 
+const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || "";
+
 ReactDOM.createRoot(document.getElementById("root")).render(
-  <GoogleOAuthProvider clientId="YOUR_GOOGLE_CLIENT_ID">
+  <GoogleOAuthProvider clientId={googleClientId}>
     <React.StrictMode>
       <BrowserRouter
         future={{
