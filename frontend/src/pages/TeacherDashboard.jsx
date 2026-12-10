@@ -50,6 +50,8 @@ export default function TeacherDashboard() {
   const [showProfileModal, setShowProfileModal] = useState(false)
   const [unreadMessages, setUnreadMessages] = useState(0)
   const [unreadMessagesError, setUnreadMessagesError] = useState(null)
+  const [interviews, setInterviews] = useState([])
+  const [interviewsError, setInterviewsError] = useState(null)
   // Removed pageLoading state as per requirement to remove loading splash
   const token = localStorage.getItem("accessToken")
   const location = useLocation()
@@ -112,6 +114,7 @@ export default function TeacherDashboard() {
       setApplications([])
       setNearbyJobs([])
       setUnreadMessages(0)
+      setInterviews([])
     }
 
     window.addEventListener("teacherProfileUpdated", onProfileUpdated)
@@ -337,7 +340,12 @@ export default function TeacherDashboard() {
       const response = await axios.get(`${API_URL}/interviews`, {
         headers: { Authorization: `Bearer ${token}` },
       })
-      setInterviews(response.data || [])
+      const list = Array.isArray(response.data)
+        ? response.data
+        : Array.isArray(response.data?.interviews)
+          ? response.data.interviews
+          : []
+      setInterviews(list)
     } catch (error) {
       const message = error.response?.data?.message || error.message || "Failed to fetch interviews"
       setInterviewsError(message)
@@ -365,6 +373,7 @@ export default function TeacherDashboard() {
     setApplications([])
     setNearbyJobs([])
     setUnreadMessages(0)
+    setInterviews([])
     logout(navigate)
   }
 
@@ -415,7 +424,8 @@ export default function TeacherDashboard() {
         fetchApplications(),
         fetchUserProfile(),
         fetchNearbyJobs(),
-        fetchUnreadMessages()
+        fetchUnreadMessages(),
+        fetchInterviews(),
       ])
     }
     load()
