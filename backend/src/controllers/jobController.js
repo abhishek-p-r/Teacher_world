@@ -100,13 +100,20 @@ exports.createJob = async (req, res) => {
     }
 
     // Accept string coordinates and normalize
-    let lat = latitude !== undefined && latitude !== null && latitude !== '' ? Number.parseFloat(latitude) : Number.NaN
-    let lng = longitude !== undefined && longitude !== null && longitude !== '' ? Number.parseFloat(longitude) : Number.NaN
+    const rawLatProvided = latitude !== undefined && latitude !== null && String(latitude).trim() !== ''
+    const rawLngProvided = longitude !== undefined && longitude !== null && String(longitude).trim() !== ''
+    let lat = rawLatProvided ? Number.parseFloat(latitude) : Number.NaN
+    let lng = rawLngProvided ? Number.parseFloat(longitude) : Number.NaN
+
+    if ((rawLatProvided && (!Number.isFinite(lat) || lat < -90 || lat > 90)) ||
+        (rawLngProvided && (!Number.isFinite(lng) || lng < -180 || lng > 180))) {
+      return res.status(400).json({ message: "Valid numeric latitude (-90 to 90) and longitude (-180 to 180) are required" })
+    }
 
     // If coordinates missing, attempt server-side geocoding, then institution profile coordinates
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
       const geo = await geocodeFromAddressServer(pinCode, city, state)
-      if (geo) {
+      if (geo && Number.isFinite(geo.latitude) && Number.isFinite(geo.longitude)) {
         lat = geo.latitude
         lng = geo.longitude
         console.log(`[GEOCODE] Resolved coords for job: lat=${lat}, lng=${lng}`)
@@ -121,6 +128,10 @@ exports.createJob = async (req, res) => {
           lng = Number(instProfile.coordinates.longitude)
         }
       }
+    }
+
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      return res.status(400).json({ message: "Latitude and longitude are required" })
     }
 
     const jobData = {
@@ -144,13 +155,10 @@ exports.createJob = async (req, res) => {
       employmentType: normalizeEnumValue(employmentType, "full-time"),
       institutionRating: normalizeOptionalNumber(req.body.institutionRating, 0),
       employeeCount: normalizeOptionalNumber(req.body.employeeCount, 0),
-    }
-
-    if (Number.isFinite(lat) && Number.isFinite(lng)) {
-      jobData.coordinates = {
+      coordinates: {
         type: "Point",
         coordinates: [lng, lat],
-      }
+      },
     }
 
     const job = new Job(jobData)
@@ -297,9 +305,12 @@ exports.updateJob = async (req, res) => {
     if (req.body.institutionRating !== undefined) job.institutionRating = normalizeOptionalNumber(req.body.institutionRating, job.institutionRating || 0)
     if (req.body.employeeCount !== undefined) job.employeeCount = normalizeOptionalNumber(req.body.employeeCount, job.employeeCount || 0)
 
-    const lat = latitude !== undefined && latitude !== null && latitude !== '' ? Number.parseFloat(latitude) : Number.NaN
-    const lng = longitude !== undefined && longitude !== null && longitude !== '' ? Number.parseFloat(longitude) : Number.NaN
-    if (Number.isFinite(lat) && Number.isFinite(lng)) {
+    if (latitude !== undefined || longitude !== undefined) {
+      const lat = latitude !== undefined && latitude !== null && String(latitude).trim() !== '' ? Number.parseFloat(latitude) : Number.NaN
+      const lng = longitude !== undefined && longitude !== null && String(longitude).trim() !== '' ? Number.parseFloat(longitude) : Number.NaN
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+        return res.status(400).json({ message: "Valid numeric latitude (-90 to 90) and longitude (-180 to 180) are required" })
+      }
       job.coordinates = {
         type: "Point",
         coordinates: [lng, lat],

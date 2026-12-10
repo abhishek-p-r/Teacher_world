@@ -2,6 +2,7 @@
 
 import { Link, useNavigate } from "react-router-dom"
 import { useState } from "react"
+import { Eye, EyeOff } from "lucide-react"
 import Logo from "../components/Logo"
 import { API_URL } from "../config/api"
 
@@ -28,6 +29,8 @@ export default function ForgotPassword() {
   const [email, setEmail] = useState("")
   const [otp, setOtp] = useState("")
   const [newPassword, setNewPassword] = useState("")
+  const [confirmPassword, setConfirmPassword] = useState("")
+  const [showPassword, setShowPassword] = useState(false)
   const [step, setStep] = useState(1)
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState("")
@@ -68,9 +71,19 @@ export default function ForgotPassword() {
     e.preventDefault()
     setMessage("")
     setIsError(false)
+    if (otp.trim().length !== 6) {
+      setMessage("Please enter a valid 6-digit OTP.")
+      setIsError(true)
+      return
+    }
     const str = getPasswordStrength(newPassword)
     if (!str.checks.length || !str.checks.letters || !str.checks.numbers || !str.checks.symbols) {
       setMessage("Password must be at least 8 characters long and contain letters, numbers, and special symbols (!@#$...).")
+      setIsError(true)
+      return
+    }
+    if (newPassword !== confirmPassword) {
+      setMessage("Passwords do not match.")
       setIsError(true)
       return
     }
@@ -89,7 +102,8 @@ export default function ForgotPassword() {
       if (response.ok) {
         setMessage(data.message || "Password reset successful!")
         setIsError(false)
-        setTimeout(() => navigate("/login-teacher"), 2000)
+        const targetLogin = data.role === "institution" ? "/login-institution" : "/login-teacher"
+        setTimeout(() => navigate(targetLogin), 1800)
       } else {
         setMessage(data.message || "Invalid OTP or error resetting password")
         setIsError(true)
@@ -171,20 +185,40 @@ export default function ForgotPassword() {
               </div>
               <div style={{ marginBottom: "1rem" }}>
                 <label style={{ display: "block", marginBottom: "0.5rem", fontWeight: "500" }}>New Password</label>
-                <input
-                  type="password"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  required
-                  placeholder="Min 8 chars with letters, numbers & symbols"
-                  style={{
-                    width: "100%",
-                    padding: "0.75rem",
-                    border: "1px solid #d1d5db",
-                    borderRadius: "0.375rem",
-                    fontSize: "1rem",
-                  }}
-                />
+                <div style={{ position: "relative" }}>
+                  <input
+                    type={showPassword ? "text" : "password"}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    required
+                    placeholder="Min 8 chars with letters, numbers & symbols"
+                    style={{
+                      width: "100%",
+                      padding: "0.75rem",
+                      paddingRight: "2.5rem",
+                      border: "1px solid #d1d5db",
+                      borderRadius: "0.375rem",
+                      fontSize: "1rem",
+                      boxSizing: "border-box",
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    style={{
+                      position: "absolute",
+                      right: "0.75rem",
+                      top: "50%",
+                      transform: "translateY(-50%)",
+                      background: "none",
+                      border: "none",
+                      cursor: "pointer",
+                      color: "#64748b",
+                    }}
+                  >
+                    {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
+                </div>
                 {newPassword && (() => {
                   const str = getPasswordStrength(newPassword)
                   return (
@@ -216,18 +250,57 @@ export default function ForgotPassword() {
                   )
                 })()}
               </div>
+              <div style={{ marginBottom: "1rem" }}>
+                <label style={{ display: "block", marginBottom: "0.5rem", fontWeight: "500" }}>Confirm New Password</label>
+                <input
+                  type={showPassword ? "text" : "password"}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  required
+                  placeholder="Re-enter new password"
+                  style={{
+                    width: "100%",
+                    padding: "0.75rem",
+                    border: "1px solid #d1d5db",
+                    borderRadius: "0.375rem",
+                    fontSize: "1rem",
+                    boxSizing: "border-box",
+                  }}
+                />
+                {confirmPassword && (
+                  <p style={{ margin: "4px 0 0", fontSize: "12px", color: newPassword === confirmPassword ? "#10b981" : "#ef4444" }}>
+                    {newPassword === confirmPassword ? "✓ Passwords match" : "✗ Passwords do not match"}
+                  </p>
+                )}
+              </div>
               <button type="submit" className="btn btn-primary" style={{ width: "100%" }} disabled={loading}>
                 {loading ? "Resetting..." : "Reset Password"}
               </button>
-              <button
-                type="button"
-                onClick={() => handleRequestOtp()}
-                className="btn btn-secondary"
-                style={{ width: "100%", marginTop: "0.5rem" }}
-                disabled={loading}
-              >
-                Resend OTP
-              </button>
+              <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.5rem" }}>
+                <button
+                  type="button"
+                  onClick={() => handleRequestOtp()}
+                  className="btn btn-secondary"
+                  style={{ flex: 1 }}
+                  disabled={loading}
+                >
+                  Resend OTP
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStep(1)
+                    setOtp("")
+                    setMessage("")
+                    setDebugOtp("")
+                  }}
+                  className="btn btn-secondary"
+                  style={{ flex: 1 }}
+                  disabled={loading}
+                >
+                  Change Email
+                </button>
+              </div>
             </form>
           )}
 
@@ -243,9 +316,12 @@ export default function ForgotPassword() {
             </p>
           )}
 
-          <p style={{ textAlign: "center", marginTop: "1rem" }}>
-            <Link to="/login-teacher" style={{ color: "#1a5490", textDecoration: "none" }}>
-              Back to Login
+          <p style={{ textAlign: "center", marginTop: "1rem", fontSize: "0.9rem" }}>
+            <Link to="/login-teacher" style={{ color: "#1a5490", textDecoration: "none", marginRight: "1rem" }}>
+              Teacher Login
+            </Link>
+            <Link to="/login-institution" style={{ color: "#1a5490", textDecoration: "none" }}>
+              Institution Login
             </Link>
           </p>
         </div>

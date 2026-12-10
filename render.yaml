@@ -29,5 +29,7 @@ services:
         sync: false
       - key: RESEND_FROM_EMAIL
         sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
       - key: NODE_ENV
         value: production

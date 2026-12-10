@@ -100,29 +100,25 @@ export default function InstitutionPostJob() {
 
       if (hasLat) {
         const parsedLat = Number.parseFloat(payload.latitude)
-        if (!Number.isFinite(parsedLat)) {
-          setError("Please enter a valid numeric latitude.")
+        if (!Number.isFinite(parsedLat) || parsedLat < -90 || parsedLat > 90) {
+          setError("Please enter a valid numeric latitude (-90 to 90).")
           setLoading(false)
           return
         }
         payload.latitude = parsedLat
-      } else {
-        delete payload.latitude
       }
 
       if (hasLng) {
         const parsedLng = Number.parseFloat(payload.longitude)
-        if (!Number.isFinite(parsedLng)) {
-          setError("Please enter a valid numeric longitude.")
+        if (!Number.isFinite(parsedLng) || parsedLng < -180 || parsedLng > 180) {
+          setError("Please enter a valid numeric longitude (-180 to 180).")
           setLoading(false)
           return
         }
         payload.longitude = parsedLng
-      } else {
-        delete payload.longitude
       }
 
-      // Best-effort geolocation/geocoding; never block job creation if unavailable
+      // If missing, try quick geolocation/geocoding before requiring manual/map input
       const getPosition = () =>
         new Promise((resolve, reject) => {
           if (!navigator.geolocation) return reject(new Error("Geolocation not supported"))
@@ -168,6 +164,10 @@ export default function InstitutionPostJob() {
           if (geo) {
             payload.latitude = geo.latitude
             payload.longitude = geo.longitude
+          } else {
+            setError("Latitude and Longitude are required. Please click on the map or enter them manually.")
+            setLoading(false)
+            return
           }
         }
       }
@@ -294,25 +294,55 @@ export default function InstitutionPostJob() {
 
               <div style={{ gridColumn: '1 / -1', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
                 <div>
-                  <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '600' }}>Latitude (optional)</label>
+                  <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '600' }}>Latitude *</label>
                   <input
-                    type="text"
+                    type="number"
+                    step="any"
+                    min="-90"
+                    max="90"
                     value={formData.latitude}
                     onChange={(e) => handleChange('latitude', e.target.value)}
                     placeholder="e.g., 12.9716"
                     className="form-control"
+                    required
                   />
                 </div>
                 <div>
-                  <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '600' }}>Longitude (optional)</label>
+                  <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '600' }}>Longitude *</label>
                   <input
-                    type="text"
+                    type="number"
+                    step="any"
+                    min="-180"
+                    max="180"
                     value={formData.longitude}
                     onChange={(e) => handleChange('longitude', e.target.value)}
                     placeholder="e.g., 77.5946"
                     className="form-control"
+                    required
                   />
                 </div>
+              </div>
+              <div style={{ gridColumn: '1 / -1' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    if (!navigator.geolocation) {
+                      setError("Geolocation is not supported by your browser. Please click on the map or enter coordinates manually.")
+                      return
+                    }
+                    navigator.geolocation.getCurrentPosition(
+                      (pos) => {
+                        handleChange('latitude', pos.coords.latitude.toFixed(6))
+                        handleChange('longitude', pos.coords.longitude.toFixed(6))
+                      },
+                      () => setError("Could not detect current location. Please click on the map or enter coordinates manually."),
+                      { enableHighAccuracy: false, timeout: 5000 }
+                    )
+                  }}
+                >
+                  <MapPin size={16} /> Use My Current Location
+                </button>
               </div>
 
               <div style={{ gridColumn: '1 / -1', marginBottom: '2rem' }}>

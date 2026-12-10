@@ -105,7 +105,7 @@ flowchart LR
 4. Backend `jobController.createJob`:
    - Confirms `req.user.role === "institution"` and `req.user.institutionProfileId`.
    - Normalizes list fields (`qualifications`, `responsibilities`, `requirements`, `benefits`), optional dates, numeric fields, and enums.
-   - Resolves coordinates in order: **request `latitude`/`longitude` -> server-side Nominatim geocode (5s timeout) -> `InstitutionProfile.coordinates`**. If coordinates are still unavailable, the job is saved without `coordinates` (using a sparse `2dsphere` index on `Job.coordinates`) rather than failing.
+   - Resolves coordinates in order: **request `latitude`/`longitude` -> server-side Nominatim geocode (5s timeout) -> `InstitutionProfile.coordinates`**, rejecting with `400` if valid coordinates (`-90..90`, `-180..180`) cannot be determined.
 5. Teachers browse jobs via `GET /api/jobs` (filtered by `city`, `state`, `pinCode`, `subject`, `search`) or `GET /api/jobs/nearby` / `GET /api/location/nearby` (`$near` geospatial query).
 
 ### 5. Application, Messaging & Interview Flow

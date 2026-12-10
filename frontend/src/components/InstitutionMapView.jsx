@@ -3,6 +3,7 @@ import axios from "axios";
 
 const GOOGLE_MAPS_API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
 import { API_URL as BACKEND_API_URL } from "../config/api";
+import { loadGoogleMapsApi } from "../lib/googleMapsLoader";
 
 // Simplified Karnataka polygon (lat/lng)
 // NOTE: This is intentionally simplified — keep or replace with a more accurate polygon if needed.
@@ -125,12 +126,21 @@ export default function InstitutionMapView() {
       return;
     }
 
-    loadGoogleMapsScript(GOOGLE_MAPS_API_KEY, () => {
-      initializeMap();
-    });
+    let active = true;
+    loadGoogleMapsApi(GOOGLE_MAPS_API_KEY)
+      .then(() => {
+        if (active) initializeMap();
+      })
+      .catch((err) => {
+        if (active) {
+          setError(err?.message || "Failed to load Google Maps");
+          setLoading(false);
+        }
+      });
 
     // cleanup on unmount
     return () => {
+      active = false;
       // remove all markers from map
       markersRef.current.forEach((m) => {
         try { m.setMap(null); } catch {}
@@ -184,6 +194,7 @@ export default function InstitutionMapView() {
     });
 
     mapInstance.current = map;
+    setLoading(false);
 
     addMapControls(map);
     detectUserLocation(map);
@@ -297,7 +308,7 @@ export default function InstitutionMapView() {
           mapInstance.current.setZoom(7);
         }
       },
-      { enableHighAccuracy: true, timeout: 10000 }
+      { enableHighAccuracy: false, timeout: 4000, maximumAge: 300000 }
     );
   };
 
@@ -310,7 +321,7 @@ export default function InstitutionMapView() {
         position: pos,
         map: mapInstance.current,
         title: "You are here",
-        icon: { url: "http://maps.google.com/mapfiles/ms/icons/blue-dot.png" },
+        icon: { url: "https://maps.google.com/mapfiles/ms/icons/blue-dot.png" },
       });
     }
   };

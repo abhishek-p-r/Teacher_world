@@ -8,6 +8,7 @@ const { generateAccessToken, generateRefreshToken } = require("../config/jwt");
 const { OAuth2Client } = require("google-auth-library");
 const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
+const axios = require("axios");
 const client = new OAuth2Client(process.env.GOOGLE_CLIENT_ID || '');
 
 const normalizeEmailAddress = (email) => String(email || "").trim().toLowerCase();
@@ -616,7 +617,7 @@ exports.resetPassword = async (req, res) => {
     user.verified = true;
     await user.save();
     logActivity({ userId: user._id, email: normalizedEmail, action: "reset.password", req });
-    res.json({ message: "Password reset successful" });
+    res.json({ message: "Password reset successful", role: user.role });
   } catch (err) {
     console.error("resetPassword error:", err);
     res.status(500).json({ message: "Password reset failed", error: err.message });
@@ -635,7 +636,12 @@ exports.forgotUsername = async (req, res) => {
 
     // Here we assume username is same as email or implement logic as needed
     logActivity({ userId: user._id, email: normalizedEmail, action: "forgot.username", req });
-    res.json({ message: `Your username is ${user.email}`, username: user.email });
+    res.json({
+      message: `Your username is ${user.email}`,
+      username: user.email,
+      name: user.name,
+      role: user.role,
+    });
   } catch (err) {
     console.error("forgotUsername error:", err);
     res.status(500).json({ message: "Failed to retrieve username", error: err.message });
@@ -655,45 +661,81 @@ exports.verifyUsernameRecovery = async (req, res) => {
 
 exports.googleCallback = async (req, res) => {
   try {
-    const { token, role } = req.body;
+    const { token, role = "teacher" } = req.body;
 
-    if (!token || !role) {
-      return res.status(400).json({ message: "Token and role are required" });
+    if (!token) {
+      return res.status(400).json({ message: "Google token is required" });
     }
 
-    const verifyOptions = { idToken: token };
-    if (process.env.GOOGLE_CLIENT_ID) {
-      verifyOptions.audience = process.env.GOOGLE_CLIENT_ID;
+    let payload = null;
+
+    // 1. Try verifying as Google ID Token via google-auth-library
+    try {
+      const verifyOptions = { idToken: token };
+      if (process.env.GOOGLE_CLIENT_ID) {
+        verifyOptions.audience = process.env.GOOGLE_CLIENT_ID;
+      }
+      const ticket = await client.verifyIdToken(verifyOptions);
+      payload = ticket.getPayload();
+    } catch (verifyErr) {
+      console.warn("[GOOGLE CALLBACK] verifyIdToken failed, trying tokeninfo/userinfo:", verifyErr.message);
+      // 2. Fallback: verify ID token via Google tokeninfo or OAuth2 access token via userinfo
+      const isJwt = String(token).split(".").length === 3;
+      if (isJwt) {
+        const infoRes = await axios.get(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(token)}`, { timeout: 8000 });
+        payload = infoRes.data;
+        if (process.env.GOOGLE_CLIENT_ID && payload?.aud && payload.aud !== process.env.GOOGLE_CLIENT_ID) {
+          return res.status(401).json({ message: "Google token audience mismatch" });
+        }
+      } else {
+        const userInfoRes = await axios.get("https://www.googleapis.com/oauth2/v3/userinfo", {
+          headers: { Authorization: `Bearer ${token}` },
+          timeout: 8000,
+        });
+        payload = userInfoRes.data;
+      }
     }
-    const ticket = await client.verifyIdToken(verifyOptions);
-    const payload = ticket.getPayload();
+
     const normalizedEmail = normalizeEmailAddress(payload?.email);
-    const name = payload?.name;
+    const name = payload?.name || payload?.given_name || (normalizedEmail ? normalizedEmail.split("@")[0] : "");
+    const googleSub = payload?.sub || payload?.user_id;
 
-    if (!normalizedEmail || !name) {
-      return res.status(400).json({ message: "Invalid token payload" });
+    if (!normalizedEmail) {
+      return res.status(400).json({ message: "Invalid Google token payload: email missing" });
     }
 
     let user = await User.findOne({ email: normalizedEmail });
 
     if (!user) {
+      const assignedRole = role === "institution" ? "institution" : "teacher";
       user = new User({
         email: normalizedEmail,
         name,
-        role,
+        role: assignedRole,
+        googleId: googleSub || undefined,
         verified: true,
         password: null,
       });
       await user.save();
 
-      if (role === "teacher") {
-        await TeacherProfile.create({ userId: user._id });
-      } else if (role === "institution") {
+      if (assignedRole === "teacher") {
+        await TeacherProfile.create({ userId: user._id, name, email: normalizedEmail });
+      } else {
         await InstitutionProfile.create({ userId: user._id, institutionName: name });
       }
-    } else if (!user.verified) {
-      user.verified = true;
-      await user.save();
+    } else {
+      let dirty = false;
+      if (!user.verified) {
+        user.verified = true;
+        dirty = true;
+      }
+      if (googleSub && !user.googleId) {
+        user.googleId = googleSub;
+        dirty = true;
+      }
+      if (dirty) {
+        await user.save();
+      }
     }
 
     const accessToken = generateAccessToken(user._id, user.role);

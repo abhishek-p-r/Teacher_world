@@ -35,10 +35,26 @@ const jobSchema = new mongoose.Schema({
     type: {
       type: String,
       enum: ['Point'],
+      default: 'Point',
     },
     coordinates: {
       type: [Number],  // [longitude, latitude]
-      default: undefined
+      required: true,
+      validate: {
+        validator: function (val) {
+          return (
+            Array.isArray(val) &&
+            val.length === 2 &&
+            Number.isFinite(val[0]) &&
+            Number.isFinite(val[1]) &&
+            val[0] >= -180 &&
+            val[0] <= 180 &&
+            val[1] >= -90 &&
+            val[1] <= 90
+          );
+        },
+        message: 'Valid [longitude, latitude] coordinates are required',
+      },
     }
   },
 

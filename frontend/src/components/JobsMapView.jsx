@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react"
 import axios from "axios"
 
 import { API_URL } from "../config/api"
+import { loadGoogleMapsApi } from "../lib/googleMapsLoader"
 
 export default function JobsMapView({ jobs = [], city, state, country, pinCode, token, latitude, longitude }) {
   const mapRef = useRef(null)
@@ -14,16 +15,21 @@ export default function JobsMapView({ jobs = [], city, state, country, pinCode, 
   const [userLocation, setUserLocation] = useState(null)
   const geocodeCache = useRef({})
 
-  console.log("[MAP] JobsMapView props:", { latitude, longitude, city, state, country })
-
   useEffect(() => {
-    if (!window.google || !window.google.maps) {
-      loadGoogleMapsAPI()
-    } else {
-      initializeMap()
-    }
+    let active = true
+    loadGoogleMapsApi()
+      .then(() => {
+        if (active) initializeMap()
+      })
+      .catch((err) => {
+        if (active) {
+          setError(err?.message || "Failed to load Google Maps.")
+          setLoading(false)
+        }
+      })
 
     return () => {
+      active = false
       if (markersRef.current) {
         markersRef.current.forEach(marker => marker.setMap(null))
         markersRef.current = []
@@ -43,89 +49,12 @@ export default function JobsMapView({ jobs = [], city, state, country, pinCode, 
   }, [latitude, longitude])
 
   const loadGoogleMapsAPI = () => {
-    if (window.google && window.google.maps) {
-      console.log("[MAP] Google Maps already loaded, initializing map")
-      initializeMap()
-      return
-    }
-
-    if (document.querySelector('script[src*="maps.googleapis.com"]')) {
-      console.log("[MAP] Google Maps script already exists, waiting for load")
-      return
-    }
-
-    const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY
-    if (!apiKey) {
-      console.error("[MAP] Google Maps API key not found in environment variables")
-      setError("Google Maps API key not configured. Please check your environment setup.")
-      setLoading(false)
-      return
-    }
-
-    console.log("[MAP] Loading Google Maps API with key:", apiKey.substring(0, 10) + "...")
-
-    const script = document.createElement('script')
-    script.src = `https://maps.googleapis.com/maps/api/js?key=${apiKey}&libraries=places&v=weekly`
-    script.async = true
-    script.defer = true
-
-    script.onload = () => {
-      console.log("[MAP] Google Maps API script loaded successfully")
-      if (window.google && window.google.maps) {
-        initializeMap()
-      } else {
-        console.error("[MAP] Google Maps API loaded but window.google.maps not available")
-        setError("Google Maps API loaded but initialization failed")
+    loadGoogleMapsApi()
+      .then(() => initializeMap())
+      .catch((err) => {
+        setError(err?.message || "Failed to load Google Maps.")
         setLoading(false)
-      }
-    }
-
-    script.onerror = (error) => {
-      console.error("[MAP] Failed to load Google Maps script:", error)
-      setError("Failed to load Google Maps. Please check your internet connection and API key.")
-      setLoading(false)
-    }
-
-    // Add global error handler for Google Maps API authentication failures
-    window.gm_authFailure = () => {
-      console.error("[MAP] Google Maps authentication failed - check API key and billing")
-      setError("Google Maps authentication failed. Please check your API key configuration and billing setup.")
-      setLoading(false)
-    }
-
-    document.head.appendChild(script)
-
-    // Timeout fallback with retry
-    setTimeout(() => {
-      if (!window.google || !window.google.maps) {
-        console.warn("[MAP] Google Maps loading timeout - retrying with different approach")
-        // Try loading again with a different approach
-        const retryScript = document.createElement('script')
-        retryScript.src = `https://maps.googleapis.com/maps/api/js?key=${apiKey}&libraries=places&v=weekly&loading=async`
-        retryScript.async = true
-        retryScript.defer = true
-        retryScript.onload = () => {
-          console.log("[MAP] Retry successful")
-          if (window.google && window.google.maps) {
-            initializeMap()
-          }
-        }
-        retryScript.onerror = () => {
-          console.error("[MAP] Retry failed")
-          setError("Google Maps loading timeout. Please check your internet connection and API key.")
-          setLoading(false)
-        }
-        document.head.appendChild(retryScript)
-
-        // Final timeout
-        setTimeout(() => {
-          if (!window.google || !window.google.maps) {
-            setError("Google Maps loading timeout. Please check your internet connection and API key.")
-            setLoading(false)
-          }
-        }, 15000)
-      }
-    }, 15000) // Reduced initial timeout to 15 seconds
+      })
   }
 
   const initializeMap = () => {
@@ -156,8 +85,6 @@ export default function JobsMapView({ jobs = [], city, state, country, pinCode, 
           initialZoom = 5
         }
       }
-
-      getCurrentLocation()
 
       const newMap = new window.google.maps.Map(mapRef.current, {
         zoom: initialZoom,
@@ -247,6 +174,8 @@ export default function JobsMapView({ jobs = [], city, state, country, pinCode, 
       })
 
       mapInstance.current = newMap
+      setLoading(false)
+      getCurrentLocation()
 
       // Add event listener for map errors
       window.google.maps.event.addListener(newMap, 'tilesloaded', () => {
@@ -335,7 +264,7 @@ export default function JobsMapView({ jobs = [], city, state, country, pinCode, 
             }
           }
         },
-        { enableHighAccuracy: true, timeout: 15000, maximumAge: 300000 }
+        { enableHighAccuracy: false, timeout: 4000, maximumAge: 300000 }
       )
     } else {
       console.warn("[MAP] Geolocation not supported")
@@ -377,11 +306,13 @@ export default function JobsMapView({ jobs = [], city, state, country, pinCode, 
   }
 
   // New function to geocode job location if no coordinates
-  const geocodeJobLocation = async (job) => {
+  const geocodeJobLocation = async (jobOrAddress) => {
     if (!window.google || !window.google.maps) return null
     const geocoder = new window.google.maps.Geocoder()
 
-    const address = `${job.city || ''}, ${job.state || ''}, ${job.country || 'India'}`.trim()
+    const address = typeof jobOrAddress === 'string'
+      ? jobOrAddress.trim()
+      : `${jobOrAddress.city || ''}, ${jobOrAddress.state || ''}, ${jobOrAddress.country || 'India'}`.trim()
     if (!address) return null
 
     if (geocodeCache.current[address]) {
@@ -510,6 +441,21 @@ export default function JobsMapView({ jobs = [], city, state, country, pinCode, 
         return
       }
 
+      // Deduplicate and geocode missing addresses in parallel instead of sequentially
+      const jobsMissingCoords = jobs.filter(
+        (j) => !(j.coordinates && j.coordinates.coordinates && j.coordinates.coordinates.length >= 2)
+      )
+      const uniqueAddrs = Array.from(
+        new Set(
+          jobsMissingCoords
+            .map((j) => `${j.city || ''}, ${j.state || ''}, ${j.country || 'India'}`.trim())
+            .filter((addr) => addr && addr !== ', , India')
+        )
+      ).slice(0, 8)
+      await Promise.all(
+        uniqueAddrs.map((addr) => geocodeJobLocation(addr).catch(() => null))
+      )
+
       const bounds = new window.google.maps.LatLngBounds()
       let validJobsCount = 0
 
@@ -520,10 +466,11 @@ export default function JobsMapView({ jobs = [], city, state, country, pinCode, 
           if (job.coordinates && job.coordinates.coordinates && job.coordinates.coordinates.length >= 2) {
             [lng, lat] = job.coordinates.coordinates
           } else {
-            const location = await geocodeJobLocation(job)
-            if (location) {
-              lat = location.lat
-              lng = location.lng
+            const addr = `${job.city || ''}, ${job.state || ''}, ${job.country || 'India'}`.trim()
+            const cached = geocodeCache.current[addr]
+            if (cached) {
+              lat = cached.lat
+              lng = cached.lng
             } else if (userLocation) {
               const radius = 0.05
               lat = userLocation.lat + (Math.random() - 0.5) * radius

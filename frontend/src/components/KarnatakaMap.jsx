@@ -1,5 +1,53 @@
 import React, { useEffect, useRef, useState } from 'react'
 
+let leafletPromise = null
+
+function loadLeafletAssets() {
+  if (typeof window === 'undefined') return Promise.reject(new Error('No window'))
+  if (window.L) return Promise.resolve(window.L)
+  if (leafletPromise) return leafletPromise
+
+  if (!document.querySelector('link[href*="leaflet.css"]')) {
+    const link = document.createElement('link')
+    link.rel = 'stylesheet'
+    link.href = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css'
+    document.head.appendChild(link)
+  }
+
+  leafletPromise = new Promise((resolve, reject) => {
+    const existing = document.querySelector('script[src*="leaflet"]')
+    if (existing) {
+      if (window.L) return resolve(window.L)
+      existing.addEventListener('load', () => resolve(window.L), { once: true })
+      existing.addEventListener('error', () => {
+        leafletPromise = null
+        reject(new Error('Failed to load Leaflet'))
+      }, { once: true })
+      return
+    }
+
+    const script = document.createElement('script')
+    script.src = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js'
+    script.async = true
+    script.onload = () => resolve(window.L)
+    script.onerror = () => {
+      // Fallback to unpkg if jsDelivr fails
+      const fallback = document.createElement('script')
+      fallback.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'
+      fallback.async = true
+      fallback.onload = () => resolve(window.L)
+      fallback.onerror = (err) => {
+        leafletPromise = null
+        reject(err)
+      }
+      document.head.appendChild(fallback)
+    }
+    document.head.appendChild(script)
+  })
+
+  return leafletPromise
+}
+
 const KarnatakaMap = ({
   center = [14.0, 76.25],
   zoom = 7,
@@ -13,6 +61,7 @@ const KarnatakaMap = ({
   const mapRef = useRef(null)
   const mapInstanceRef = useRef(null)
   const [isLoaded, setIsLoaded] = useState(false)
+  const [loadError, setLoadError] = useState("")
 
   // Karnataka bounds
   const karnatakaBounds = {
@@ -23,29 +72,17 @@ const KarnatakaMap = ({
   }
 
   useEffect(() => {
-    // Load Leaflet CSS
-    if (!document.querySelector('link[href*="leaflet.css"]')) {
-      const link = document.createElement('link')
-      link.rel = 'stylesheet'
-      link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'
-      link.integrity = 'sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY='
-      link.crossOrigin = ''
-      document.head.appendChild(link)
-    }
-
-    // Load Leaflet JS
-    if (!window.L) {
-      const script = document.createElement('script')
-      script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'
-      script.integrity = 'sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo='
-      script.crossOrigin = ''
-      script.onload = initializeMap
-      document.head.appendChild(script)
-    } else {
-      initializeMap()
-    }
+    let cancelled = false
+    loadLeafletAssets()
+      .then(() => {
+        if (!cancelled) initializeMap()
+      })
+      .catch(() => {
+        if (!cancelled) setLoadError('Map failed to load. You can enter latitude and longitude manually below.')
+      })
 
     return () => {
+      cancelled = true
       if (mapInstanceRef.current) {
         mapInstanceRef.current.remove()
         mapInstanceRef.current = null
@@ -170,18 +207,22 @@ const KarnatakaMap = ({
           background: '#f5f5f5',
           zIndex: 1
         }}>
-          <div style={{ textAlign: 'center' }}>
-            <div style={{
-              width: '40px',
-              height: '40px',
-              border: '4px solid #f3f3f3',
-              borderTop: '4px solid #0066cc',
-              borderRadius: '50%',
-              animation: 'spin 1s linear infinite',
-              margin: '0 auto 10px'
-            }}></div>
-            <p>Loading Karnataka Map...</p>
-          </div>
+          {loadError ? (
+            <p style={{ color: '#991b1b', padding: '1rem', textAlign: 'center' }}>{loadError}</p>
+          ) : (
+            <div style={{ textAlign: 'center' }}>
+              <div style={{
+                width: '40px',
+                height: '40px',
+                border: '4px solid #f3f3f3',
+                borderTop: '4px solid #0066cc',
+                borderRadius: '50%',
+                animation: 'spin 1s linear infinite',
+                margin: '0 auto 10px'
+              }}></div>
+              <p>Loading Map...</p>
+            </div>
+          )}
         </div>
       )}
       <div

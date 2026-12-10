@@ -85,12 +85,26 @@ export default function InstitutionPostJob() {
       // Normalize manual latitude/longitude if provided as strings
       const hasLat = payload.latitude !== undefined && payload.latitude !== null && String(payload.latitude).trim() !== ''
       const hasLng = payload.longitude !== undefined && payload.longitude !== null && String(payload.longitude).trim() !== ''
-      if (hasLat) payload.latitude = Number.parseFloat(payload.latitude)
-      else delete payload.latitude
-      if (hasLng) payload.longitude = Number.parseFloat(payload.longitude)
-      else delete payload.longitude
+      if (hasLat) {
+        const parsedLat = Number.parseFloat(payload.latitude)
+        if (!Number.isFinite(parsedLat) || parsedLat < -90 || parsedLat > 90) {
+          setError('Please enter a valid numeric latitude (-90 to 90).')
+          setLoading(false)
+          return
+        }
+        payload.latitude = parsedLat
+      }
+      if (hasLng) {
+        const parsedLng = Number.parseFloat(payload.longitude)
+        if (!Number.isFinite(parsedLng) || parsedLng < -180 || parsedLng > 180) {
+          setError('Please enter a valid numeric longitude (-180 to 180).')
+          setLoading(false)
+          return
+        }
+        payload.longitude = parsedLng
+      }
 
-      // If we don't have both coordinates yet, try geolocation and geocoding (best effort)
+      // Require latitude and longitude (auto-detect if omitted, otherwise show validation error)
       if (!hasLat || !hasLng) {
         let coords = null
         try {
@@ -107,6 +121,10 @@ export default function InstitutionPostJob() {
           if (geo) {
             payload.latitude = geo.latitude
             payload.longitude = geo.longitude
+          } else {
+            setError('Latitude and Longitude are required. Please allow location access or enter them manually.')
+            setLoading(false)
+            return
           }
         }
       }
@@ -328,23 +346,31 @@ export default function InstitutionPostJob() {
 
             <div style={{ gridColumn: '1 / -1', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginTop: '1rem' }}>
               <div>
-                <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '600' }}>Latitude (optional)</label>
+                <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '600' }}>Latitude *</label>
                 <input
-                  type="text"
+                  type="number"
+                  step="any"
+                  min="-90"
+                  max="90"
                   value={formData.latitude}
                   onChange={(e) => handleChange("latitude", e.target.value)}
                   placeholder="e.g., 12.9716"
                   className="form-control"
+                  required
                 />
               </div>
               <div>
-                <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '600' }}>Longitude (optional)</label>
+                <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '600' }}>Longitude *</label>
                 <input
-                  type="text"
+                  type="number"
+                  step="any"
+                  min="-180"
+                  max="180"
                   value={formData.longitude}
                   onChange={(e) => handleChange("longitude", e.target.value)}
                   placeholder="e.g., 77.5946"
                   className="form-control"
+                  required
                 />
               </div>
             </div>
