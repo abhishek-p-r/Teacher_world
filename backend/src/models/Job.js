@@ -19,7 +19,9 @@ const jobSchema = new mongoose.Schema({
   experienceRequired: String,
   jobType: {
     type: String,
-    enum: ["full-time", "part-time", "contract", "temporary"],
+    enum: ["full-time", "part-time", "contract", "temporary", "teaching", "internship", "freelance", "remote"],
+    lowercase: true,
+    trim: true,
     default: "full-time",
   },
   salaryRange: String,
@@ -28,11 +30,11 @@ const jobSchema = new mongoose.Schema({
   city: String,
   state: String,
   location: String,
+  pinCode: String,
   coordinates: {
     type: {
       type: String,
       enum: ['Point'],
-      default: 'Point'
     },
     coordinates: {
       type: [Number],  // [longitude, latitude]
@@ -43,7 +45,10 @@ const jobSchema = new mongoose.Schema({
   // Details
   employmentType: {
     type: String,
-    enum: ["full-time", "part-time", "contract", "temporary"],
+    enum: ["full-time", "part-time", "contract", "temporary", "internship", "freelance", "remote"],
+    lowercase: true,
+    trim: true,
+    default: "full-time",
   },
   salary: {
     min: Number,
@@ -89,7 +94,7 @@ const jobSchema = new mongoose.Schema({
   },
 })
 
-// Create geospatial index for coordinates
-jobSchema.index({ coordinates: "2dsphere" })
+// Create sparse geospatial index for coordinates so jobs without coordinates still save cleanly
+jobSchema.index({ coordinates: "2dsphere" }, { sparse: true })
 
 module.exports = mongoose.model("Job", jobSchema)

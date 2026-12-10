@@ -3,6 +3,7 @@
 import { Link, useNavigate } from "react-router-dom"
 import { useState } from "react"
 import Logo from "../components/Logo"
+import { API_URL } from "../config/api"
 
 const getPasswordStrength = (pwd) => {
   if (!pwd) return { score: 0, label: "", color: "#cbd5e1", percent: 0, checks: { length: false, letters: false, numbers: false, symbols: false } }
@@ -30,51 +31,72 @@ export default function ForgotPassword() {
   const [step, setStep] = useState(1)
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState("")
+  const [isError, setIsError] = useState(false)
+  const [debugOtp, setDebugOtp] = useState("")
   const navigate = useNavigate()
 
   const handleRequestOtp = async (e) => {
-    e.preventDefault()
+    if (e) e.preventDefault()
     setLoading(true)
+    setMessage("")
+    setIsError(false)
     try {
-      const response = await fetch(`${import.meta.env.VITE_API_URL}/auth/forgot-password`, {
+      const normalizedEmail = email.trim().toLowerCase()
+      const response = await fetch(`${API_URL}/auth/forgot-password`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ email: normalizedEmail }),
       })
+      const data = await response.json().catch(() => ({}))
       if (response.ok) {
-        setMessage("OTP sent to your email")
+        setDebugOtp(data.debugOtp || "")
+        setMessage(data.message || "OTP sent to your email")
+        setIsError(false)
         setStep(2)
       } else {
-        setMessage("Email not found")
+        setMessage(data.message || "Failed to send OTP")
+        setIsError(true)
       }
     } catch (error) {
       setMessage("Error requesting OTP")
+      setIsError(true)
     }
     setLoading(false)
   }
 
   const handleResetPassword = async (e) => {
     e.preventDefault()
+    setMessage("")
+    setIsError(false)
     const str = getPasswordStrength(newPassword)
     if (!str.checks.length || !str.checks.letters || !str.checks.numbers || !str.checks.symbols) {
       setMessage("Password must be at least 8 characters long and contain letters, numbers, and special symbols (!@#$...).")
+      setIsError(true)
       return
     }
     setLoading(true)
     try {
-      const response = await fetch(`${import.meta.env.VITE_API_URL}/auth/reset-password`, {
+      const response = await fetch(`${API_URL}/auth/reset-password`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, otp, newPassword }),
+        body: JSON.stringify({
+          email: email.trim().toLowerCase(),
+          otp: otp.trim(),
+          newPassword,
+        }),
       })
+      const data = await response.json().catch(() => ({}))
       if (response.ok) {
-        setMessage("Password reset successful!")
+        setMessage(data.message || "Password reset successful!")
+        setIsError(false)
         setTimeout(() => navigate("/login-teacher"), 2000)
       } else {
-        setMessage("Invalid OTP or error resetting password")
+        setMessage(data.message || "Invalid OTP or error resetting password")
+        setIsError(true)
       }
     } catch (error) {
       setMessage("Error resetting password")
+      setIsError(true)
     }
     setLoading(false)
   }
@@ -121,9 +143,11 @@ export default function ForgotPassword() {
                 <label style={{ display: "block", marginBottom: "0.5rem", fontWeight: "500" }}>OTP</label>
                 <input
                   type="text"
+                  maxLength={6}
                   value={otp}
-                  onChange={(e) => setOtp(e.target.value)}
+                  onChange={(e) => setOtp(e.target.value.slice(0, 6).replace(/[^0-9]/g, ""))}
                   required
+                  placeholder="Enter 6-digit OTP"
                   style={{
                     width: "100%",
                     padding: "0.75rem",
@@ -132,6 +156,18 @@ export default function ForgotPassword() {
                     fontSize: "1rem",
                   }}
                 />
+                {debugOtp && (
+                  <div style={{ marginTop: "8px", padding: "8px", background: "#f0fdf4", border: "1px dashed #22c55e", borderRadius: "6px", textAlign: "center", fontSize: "12px", color: "#166534" }}>
+                    Reset code: <strong>{debugOtp}</strong>
+                    <button
+                      type="button"
+                      onClick={() => setOtp(debugOtp)}
+                      style={{ marginLeft: "8px", background: "none", border: "none", color: "#15803d", fontWeight: "700", cursor: "pointer", textDecoration: "underline" }}
+                    >
+                      Auto-fill
+                    </button>
+                  </div>
+                )}
               </div>
               <div style={{ marginBottom: "1rem" }}>
                 <label style={{ display: "block", marginBottom: "0.5rem", fontWeight: "500" }}>New Password</label>
@@ -183,6 +219,15 @@ export default function ForgotPassword() {
               <button type="submit" className="btn btn-primary" style={{ width: "100%" }} disabled={loading}>
                 {loading ? "Resetting..." : "Reset Password"}
               </button>
+              <button
+                type="button"
+                onClick={() => handleRequestOtp()}
+                className="btn btn-secondary"
+                style={{ width: "100%", marginTop: "0.5rem" }}
+                disabled={loading}
+              >
+                Resend OTP
+              </button>
             </form>
           )}
 
@@ -191,7 +236,7 @@ export default function ForgotPassword() {
               style={{
                 marginTop: "1rem",
                 textAlign: "center",
-                color: message.includes("successful") ? "#10b981" : "#ef4444",
+                color: isError ? "#ef4444" : "#10b981",
               }}
             >
               {message}

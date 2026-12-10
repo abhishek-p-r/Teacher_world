@@ -1,6 +1,9 @@
 const dotenv = require("dotenv")
-// Load env vars
-const envResult = dotenv.config()
+const path = require("path")
+const fs = require("fs")
+// Load env vars from backend/.env even if started from workspace root
+const localEnvPath = path.join(__dirname, ".env")
+const envResult = dotenv.config(fs.existsSync(localEnvPath) ? { path: localEnvPath } : undefined)
 if (envResult.error) {
   console.warn("[Server] Notice: .env file not loaded or not present (relying on system/deployment env vars)")
 }
@@ -8,8 +11,6 @@ if (envResult.error) {
 const express = require("express")
 const cors = require("cors")
 const mongoose = require("mongoose")
-const path = require("path")
-const fs = require("fs")
 const http = require("http")
 const socketIo = require("socket.io")
 
@@ -40,7 +41,9 @@ function log(level, message, ...args) {
   }
 }
 
+const { getMailerDiagnostics } = require("./src/config/mailer")
 log("info", "Starting Teacher World backend initialization...")
+log("info", "[Mailer] Provider configuration:", getMailerDiagnostics())
 
 // CORS Configuration supporting production (Vercel) and local development
 const allowedOrigins = [

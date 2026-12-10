@@ -1,22 +1,63 @@
 const Job = require("../models/Job")
 const Application = require("../models/Application")
+const InstitutionProfile = require("../models/InstitutionProfile")
 
 const fetch = global.fetch || require('node-fetch')
 
+const normalizeStringList = (value) => {
+  if (Array.isArray(value)) {
+    return value.map((item) => String(item || '').trim()).filter(Boolean)
+  }
+  if (typeof value === 'string') {
+    return value.split('\n').map((item) => item.trim()).filter(Boolean)
+  }
+  return []
+}
+
+const normalizeOptionalDate = (value) => {
+  if (!value || String(value).trim() === '') return undefined
+  const parsed = new Date(value)
+  return Number.isNaN(parsed.getTime()) ? undefined : parsed
+}
+
+const normalizeOptionalNumber = (value, fallback = 0) => {
+  if (value === undefined || value === null || String(value).trim() === '') return fallback
+  const num = Number(value)
+  return Number.isFinite(num) ? num : fallback
+}
+
+const normalizeEnumValue = (value, fallback) => {
+  if (!value || String(value).trim() === '') return fallback
+  return String(value).trim().toLowerCase()
+}
+
 async function geocodeFromAddressServer(pinCode, city, state) {
+  let timer
   try {
     const parts = [pinCode, city, state].filter(Boolean).join(' ')
     if (!parts) return null
     const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(parts)}&limit=1`
-    const resp = await fetch(url, { headers: { 'User-Agent': 'TeacherWorld/1.0 (dev)', 'Accept-Language': 'en' } })
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
+    if (controller) {
+      timer = setTimeout(() => controller.abort(), 5000)
+    }
+    const resp = await fetch(url, {
+      headers: { 'User-Agent': 'TeacherWorld/1.0 (dev)', 'Accept-Language': 'en' },
+      signal: controller ? controller.signal : undefined,
+    })
     if (!resp.ok) return null
     const results = await resp.json()
     if (!results || results.length === 0) return null
     const r = results[0]
-    return { latitude: Number.parseFloat(r.lat), longitude: Number.parseFloat(r.lon) }
+    const lat = Number.parseFloat(r.lat)
+    const lng = Number.parseFloat(r.lon)
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null
+    return { latitude: lat, longitude: lng }
   } catch (e) {
     console.error('[GEOCODE] Server geocode error:', e && e.message ? e.message : e)
     return null
+  } finally {
+    if (timer) clearTimeout(timer)
   }
 }
 
@@ -44,22 +85,12 @@ exports.createJob = async (req, res) => {
       longitude,
     } = req.body
 
-    // Accept string coordinates and normalize
-    let lat = latitude
-    let lng = longitude
-    if (lat !== undefined && lat !== null && lat !== '') lat = Number.parseFloat(lat)
-    if (lng !== undefined && lng !== null && lng !== '') lng = Number.parseFloat(lng)
+    if (!title || !String(title).trim()) {
+      return res.status(400).json({ message: "Job title is required" })
+    }
 
-    // If coordinates missing, attempt server-side geocoding using pinCode/city/state
-    if (lat === undefined || lng === undefined || Number.isNaN(lat) || Number.isNaN(lng)) {
-      const geo = await geocodeFromAddressServer(pinCode, city, state)
-      if (geo) {
-        lat = geo.latitude
-        lng = geo.longitude
-        console.log(`[GEOCODE] Resolved coords for job: lat=${lat}, lng=${lng}`)
-      } else {
-        return res.status(400).json({ message: "Latitude and longitude are required" })
-      }
+    if (req.user && req.user.role && req.user.role !== "institution") {
+      return res.status(403).json({ message: "Only institution accounts can post jobs." })
     }
 
     const institutionId = req.user && req.user.institutionProfileId // Set from middleware
@@ -68,37 +99,68 @@ exports.createJob = async (req, res) => {
       return res.status(403).json({ message: "User is not associated with an institution profile. Please complete your institution profile before posting jobs." })
     }
 
-    const job = new Job({
+    // Accept string coordinates and normalize
+    let lat = latitude !== undefined && latitude !== null && latitude !== '' ? Number.parseFloat(latitude) : Number.NaN
+    let lng = longitude !== undefined && longitude !== null && longitude !== '' ? Number.parseFloat(longitude) : Number.NaN
+
+    // If coordinates missing, attempt server-side geocoding, then institution profile coordinates
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      const geo = await geocodeFromAddressServer(pinCode, city, state)
+      if (geo) {
+        lat = geo.latitude
+        lng = geo.longitude
+        console.log(`[GEOCODE] Resolved coords for job: lat=${lat}, lng=${lng}`)
+      } else {
+        const instProfile = await InstitutionProfile.findById(institutionId).select('coordinates').lean()
+        if (
+          instProfile?.coordinates &&
+          Number.isFinite(Number(instProfile.coordinates.latitude)) &&
+          Number.isFinite(Number(instProfile.coordinates.longitude))
+        ) {
+          lat = Number(instProfile.coordinates.latitude)
+          lng = Number(instProfile.coordinates.longitude)
+        }
+      }
+    }
+
+    const jobData = {
       institutionId,
-      title,
+      title: String(title).trim(),
       description,
       subject,
-      qualifications: Array.isArray(qualifications) ? qualifications : [qualifications],
-      responsibilities: responsibilities ? responsibilities.split('\n').filter(r => r.trim()) : [],
-      requirements: requirements ? requirements.split('\n').filter(r => r.trim()) : [],
-      benefits: benefits ? benefits.split('\n').filter(b => b.trim()) : [],
+      qualifications: normalizeStringList(qualifications),
+      responsibilities: normalizeStringList(responsibilities),
+      requirements: normalizeStringList(requirements),
+      benefits: normalizeStringList(benefits),
       experienceRequired,
-      jobType,
+      jobType: normalizeEnumValue(jobType, "full-time"),
       salaryRange,
       city,
       state,
       location,
       pinCode,
-      startDate,
-      deadline,
-      employmentType,
-      coordinates: {
+      startDate: normalizeOptionalDate(startDate),
+      deadline: normalizeOptionalDate(deadline),
+      employmentType: normalizeEnumValue(employmentType, "full-time"),
+      institutionRating: normalizeOptionalNumber(req.body.institutionRating, 0),
+      employeeCount: normalizeOptionalNumber(req.body.employeeCount, 0),
+    }
+
+    if (Number.isFinite(lat) && Number.isFinite(lng)) {
+      jobData.coordinates = {
         type: "Point",
-        coordinates: [Number.parseFloat(lng), Number.parseFloat(lat)]
-      },
-      institutionRating: req.body.institutionRating || 0,
-      employeeCount: req.body.employeeCount || 0,
-    })
+        coordinates: [lng, lat],
+      }
+    }
+
+    const job = new Job(jobData)
 
     await job.save()
     res.status(201).json({ message: "Job created", job })
   } catch (error) {
-    res.status(500).json({ message: error.message })
+    console.error("[CREATE-JOB] Error:", error.message)
+    const status = error.name === "ValidationError" || error.name === "CastError" ? 400 : 500
+    res.status(status).json({ message: error.message })
   }
 }
 
@@ -215,34 +277,41 @@ exports.updateJob = async (req, res) => {
     }
 
     // Update fields
-    if (title) job.title = title
-    if (description) job.description = description
-    if (subject) job.subject = subject
-    if (qualifications) job.qualifications = Array.isArray(qualifications) ? qualifications : [qualifications]
-    if (responsibilities) job.responsibilities = responsibilities.split('\n').filter(r => r.trim())
-    if (requirements) job.requirements = requirements.split('\n').filter(r => r.trim())
-    if (benefits) job.benefits = benefits.split('\n').filter(b => b.trim())
-    if (experienceRequired) job.experienceRequired = experienceRequired
-    if (jobType) job.jobType = jobType
-    if (salaryRange) job.salaryRange = salaryRange
-    if (city) job.city = city
-    if (state) job.state = state
-    if (location) job.location = location
-    if (pinCode) job.pinCode = pinCode
-    if (startDate) job.startDate = startDate
-    if (deadline) job.deadline = deadline
-    if (employmentType) job.employmentType = employmentType
-    if (latitude !== undefined && longitude !== undefined) {
+    if (title !== undefined) job.title = String(title).trim()
+    if (description !== undefined) job.description = description
+    if (subject !== undefined) job.subject = subject
+    if (qualifications !== undefined) job.qualifications = normalizeStringList(qualifications)
+    if (responsibilities !== undefined) job.responsibilities = normalizeStringList(responsibilities)
+    if (requirements !== undefined) job.requirements = normalizeStringList(requirements)
+    if (benefits !== undefined) job.benefits = normalizeStringList(benefits)
+    if (experienceRequired !== undefined) job.experienceRequired = experienceRequired
+    if (jobType !== undefined) job.jobType = normalizeEnumValue(jobType, job.jobType || "full-time")
+    if (salaryRange !== undefined) job.salaryRange = salaryRange
+    if (city !== undefined) job.city = city
+    if (state !== undefined) job.state = state
+    if (location !== undefined) job.location = location
+    if (pinCode !== undefined) job.pinCode = pinCode
+    if (startDate !== undefined) job.startDate = normalizeOptionalDate(startDate)
+    if (deadline !== undefined) job.deadline = normalizeOptionalDate(deadline)
+    if (employmentType !== undefined) job.employmentType = normalizeEnumValue(employmentType, job.employmentType || "full-time")
+    if (req.body.institutionRating !== undefined) job.institutionRating = normalizeOptionalNumber(req.body.institutionRating, job.institutionRating || 0)
+    if (req.body.employeeCount !== undefined) job.employeeCount = normalizeOptionalNumber(req.body.employeeCount, job.employeeCount || 0)
+
+    const lat = latitude !== undefined && latitude !== null && latitude !== '' ? Number.parseFloat(latitude) : Number.NaN
+    const lng = longitude !== undefined && longitude !== null && longitude !== '' ? Number.parseFloat(longitude) : Number.NaN
+    if (Number.isFinite(lat) && Number.isFinite(lng)) {
       job.coordinates = {
         type: "Point",
-        coordinates: [Number.parseFloat(longitude), Number.parseFloat(latitude)],
+        coordinates: [lng, lat],
       }
     }
 
     await job.save()
     res.json({ message: "Job updated", job })
   } catch (error) {
-    res.status(500).json({ message: error.message })
+    console.error("[UPDATE-JOB] Error:", error.message)
+    const status = error.name === "ValidationError" || error.name === "CastError" ? 400 : 500
+    res.status(status).json({ message: error.message })
   }
 }
 
@@ -271,60 +340,6 @@ exports.getJobsByInstitution = async (req, res) => {
     )
 
     res.json(jobsWithApplications)
-  } catch (error) {
-    res.status(500).json({ message: error.message })
-  }
-}
-
-exports.updateJob = async (req, res) => {
-  try {
-    const {
-      title,
-      description,
-      subject,
-      qualifications,
-      responsibilities,
-      requirements,
-      benefits,
-      experienceRequired,
-      jobType,
-      salaryRange,
-      city,
-      state,
-      location,
-      pinCode,
-      startDate,
-      deadline,
-    employmentType,
-  } = req.body
-  const institutionId = req.user.institutionProfileId
-
-  const job = await Job.findOne({ _id: req.params.id, institutionId })
-  if (!job) {
-    return res.status(404).json({ message: "Job not found or not owned by institution" })
-  }
-
-  // Update fields
-  if (title) job.title = title
-  if (description) job.description = description
-  if (subject) job.subject = subject
-  if (qualifications) job.qualifications = Array.isArray(qualifications) ? qualifications : [qualifications]
-  if (responsibilities) job.responsibilities = responsibilities.split('\n').filter(r => r.trim())
-  if (requirements) job.requirements = requirements.split('\n').filter(r => r.trim())
-  if (benefits) job.benefits = benefits.split('\n').filter(b => b.trim())
-  if (experienceRequired) job.experienceRequired = experienceRequired
-  if (jobType) job.jobType = jobType
-  if (salaryRange) job.salaryRange = salaryRange
-  if (city) job.city = city
-  if (state) job.state = state
-  if (location) job.location = location
-  if (pinCode) job.pinCode = pinCode
-  if (startDate) job.startDate = startDate
-  if (deadline) job.deadline = deadline
-  if (employmentType) job.employmentType = employmentType
-
-  await job.save()
-  res.json({ message: "Job updated", job })
   } catch (error) {
     res.status(500).json({ message: error.message })
   }

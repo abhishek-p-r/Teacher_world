@@ -18,12 +18,14 @@ export default function LoginInstitution() {
   const [formData, setFormData] = useState({ email: "", password: "" })
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
+  const [needsVerification, setNeedsVerification] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
 
   const handleChange = (e) => {
     const { name, value } = e.target
     setFormData((prev) => ({ ...prev, [name]: value }))
     if (error) setError("")
+    if (needsVerification) setNeedsVerification(false)
   }
 
   const handleSubmit = async (e) => {
@@ -48,6 +50,9 @@ export default function LoginInstitution() {
 
       navigate("/dashboard/institution")
     } catch (err) {
+      if (err.response?.status === 403 && err.response?.data?.requiresVerification) {
+        setNeedsVerification(true)
+      }
       setError(err.response?.data?.message || "Login failed. Please try again.")
     } finally {
       setLoading(false)
@@ -109,7 +114,30 @@ export default function LoginInstitution() {
                 fontSize: "0.9rem",
               }}
             >
-              ⚠️ {error}
+              <div>⚠️ {error}</div>
+              {needsVerification && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const normalizedEmail = formData.email.trim().toLowerCase()
+                    try { sessionStorage.setItem("tempEmail", normalizedEmail) } catch (_) {}
+                    navigate("/verify-otp", { state: { email: normalizedEmail } })
+                  }}
+                  style={{
+                    marginTop: "8px",
+                    padding: "6px 12px",
+                    background: "#1a5490",
+                    color: "white",
+                    border: "none",
+                    borderRadius: "4px",
+                    fontSize: "0.85rem",
+                    fontWeight: "600",
+                    cursor: "pointer",
+                  }}
+                >
+                  Verify Email / Resend OTP
+                </button>
+              )}
             </div>
           )}
 

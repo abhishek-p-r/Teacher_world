@@ -132,6 +132,7 @@ export default function RegisterInstitution() {
   const [copiedPassword, setCopiedPassword] = useState(false)
   const [suggestedNotice, setSuggestedNotice] = useState("")
   const [receivedOtp, setReceivedOtp] = useState("")
+  const [emailDeliveryFailed, setEmailDeliveryFailed] = useState(false)
 
   const handleSuggestPassword = () => {
     const strong = generateStrongPassword()
@@ -227,13 +228,26 @@ export default function RegisterInstitution() {
         }
       }
 
+      try {
+        sessionStorage.setItem("tempEmail", payload.email)
+      } catch (_) {}
       setOtp("")
-      if (response.data?.debugOtp) {
-        setReceivedOtp(response.data.debugOtp)
-      }
+      setReceivedOtp(response.data?.debugOtp || "")
+      setEmailDeliveryFailed(response.data?.emailSent === false)
       setSuccessMessage(response.data?.message || "A 6-digit verification code has been sent to your email. Please check your inbox and spam folder.")
       setCurrentStep(2)
     } catch (err) {
+      if (err.response?.status === 502 && err.response?.data?.otpPending) {
+        try {
+          sessionStorage.setItem("tempEmail", formData.email.trim().toLowerCase())
+        } catch (_) {}
+        setOtp("")
+        setReceivedOtp(err.response.data.debugOtp || "")
+        setEmailDeliveryFailed(true)
+        setError(err.response.data.message || "Email delivery failed. Please check email settings and click Resend OTP.")
+        setCurrentStep(2)
+        return
+      }
       if (err.code === "ERR_NETWORK") {
         setError("Network Error: Cannot connect to the server (https://teacher-world.onrender.com). Please verify your internet connection or check backend status.")
       } else if (err.response?.status === 400) {
@@ -295,6 +309,7 @@ export default function RegisterInstitution() {
       localStorage.setItem("accessToken", response.data.accessToken)
       localStorage.setItem("refreshToken", response.data.refreshToken)
       localStorage.setItem("user", JSON.stringify(response.data.user))
+      try { sessionStorage.removeItem("tempEmail") } catch (_) {}
 
       setSuccessMessage("Registration successful! Redirecting...")
       setTimeout(() => {
@@ -312,13 +327,28 @@ export default function RegisterInstitution() {
     setSuccessMessage("")
     setLoading(true)
     try {
-      const response = await axios.post(`${API_URL}/auth/resend-otp`, {
-        email: formData.email.trim().toLowerCase(),
-      })
-      setOtp("")
-      if (response.data?.debugOtp) {
-        setReceivedOtp(response.data.debugOtp)
+      const payload = { email: formData.email.trim().toLowerCase() }
+      let response
+      try {
+        response = await axios.post(`${API_URL}/auth/resend-otp`, payload)
+      } catch (resendPostErr) {
+        if (resendPostErr.response?.status === 404) {
+          try {
+            response = await axios.post(`${API_URL}/resend-otp`, payload)
+          } catch (retryErr) {
+            if (retryErr.response?.status === 404) {
+              response = await axios.post(`${BASE_URL}/resend-otp`, payload)
+            } else {
+              throw retryErr
+            }
+          }
+        } else {
+          throw resendPostErr
+        }
       }
+      setOtp("")
+      setReceivedOtp(response.data?.debugOtp || "")
+      setEmailDeliveryFailed(response.data?.emailSent === false)
       setSuccessMessage(response.data?.message || `A fresh 6-digit OTP has been sent to ${formData.email}! Please check your inbox and spam folder.`)
     } catch (resendErr) {
       setError(resendErr.response?.data?.message || "Failed to resend OTP. Please try again.")
@@ -828,11 +858,30 @@ export default function RegisterInstitution() {
                       </button>
                     </div>
                   )}
-                  <div style={{ textAlign: "center", marginTop: "12px", padding: "12px", background: "#f8fafc", borderRadius: "8px", border: "1px solid #e2e8f0" }}>
-                    <p style={{ color: "#475569", fontSize: "13px", margin: "0", lineHeight: "1.5" }}>
-                      ✉️ A 6-digit verification code was sent to <strong>{formData.email}</strong>.
-                      <br />
-                      Please check your inbox (or spam folder) and enter it above to activate your account.
+                  <div
+                    style={{
+                      textAlign: "center",
+                      marginTop: "12px",
+                      padding: "12px",
+                      background: emailDeliveryFailed ? "#fffbeb" : "#f8fafc",
+                      borderRadius: "8px",
+                      border: emailDeliveryFailed ? "1px solid #fcd34d" : "1px solid #e2e8f0",
+                    }}
+                  >
+                    <p style={{ color: emailDeliveryFailed ? "#92400e" : "#475569", fontSize: "13px", margin: "0", lineHeight: "1.5" }}>
+                      {emailDeliveryFailed ? (
+                        <>
+                          ⚠️ We could not deliver the verification email to <strong>{formData.email}</strong>.
+                          <br />
+                          Please use the code above (if shown) or click <strong>Resend OTP</strong> after checking email settings.
+                        </>
+                      ) : (
+                        <>
+                          ✉️ A 6-digit verification code was sent to <strong>{formData.email}</strong>.
+                          <br />
+                          Please check your inbox (or spam folder) and enter it above to activate your account.
+                        </>
+                      )}
                     </p>
                   </div>
                 </div>

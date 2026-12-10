@@ -1,4 +1,4 @@
- const User = require("../models/User");
+const User = require("../models/User");
 const OtpToken = require("../models/OtpToken");
 const TeacherProfile = require("../models/TeacherProfile");
 const InstitutionProfile = require("../models/InstitutionProfile");
@@ -9,6 +9,36 @@ const { OAuth2Client } = require("google-auth-library");
 const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
 const client = new OAuth2Client(process.env.GOOGLE_CLIENT_ID || '');
+
+const normalizeEmailAddress = (email) => String(email || "").trim().toLowerCase();
+
+const ensureInstitutionProfileAndBuildUserPayload = async (user, institutionNameFallback) => {
+  const userPayload = {
+    id: user._id,
+    _id: user._id,
+    email: user.email,
+    name: user.name,
+    role: user.role,
+    verified: Boolean(user.verified),
+  };
+
+  if (user.role === "institution") {
+    try {
+      let profile = await InstitutionProfile.findOne({ userId: user._id });
+      if (!profile) {
+        profile = await InstitutionProfile.create({
+          userId: user._id,
+          institutionName: (institutionNameFallback || user.name || "Institution").trim(),
+        });
+      }
+      userPayload.institutionId = profile._id.toString();
+    } catch (err) {
+      console.warn("[AUTH] Could not ensure institution profile:", err.message);
+    }
+  }
+
+  return userPayload;
+};
 
 // Generate a cryptographically secure, high-entropy 6-digit OTP
 const generateOTP = () => {
@@ -78,6 +108,74 @@ const validatePassword = (password) => {
   return { valid: true };
 };
 
+/**
+ * Create a distinct hashed registration OTP, send it via configured email providers,
+ * emit socket status, and build a consistent API response.
+ */
+const issueAndSendRegistrationOtp = async ({ normalizedEmail, label, statusCode = 201, successMessage }) => {
+  const otp = await generateDistinctOTP(normalizedEmail, "registration");
+  await OtpToken.createHashedOTP(normalizedEmail, otp, "registration");
+  console.log(`[${label}] 🔐 Fresh distinct OTP generated for ${normalizedEmail}: [${otp}]`);
+
+  const mailResult = await sendOTP(normalizedEmail, otp);
+  const emailSent = Boolean(mailResult && mailResult.success);
+
+  if (!emailSent) {
+    console.error(`[${label}] Email delivery failed for ${normalizedEmail}:`, mailResult?.error || mailResult?.reason || "Unknown error");
+  }
+
+  if (global && global.io) {
+    try {
+      global.io.emit("otp_sent", {
+        email: normalizedEmail,
+        success: emailSent,
+        provider: mailResult?.provider || null,
+        context: "registration",
+      });
+    } catch (e) {}
+  }
+
+  if (emailSent) {
+    return {
+      httpStatus: statusCode,
+      body: {
+        success: true,
+        emailSent: true,
+        deliveryProvider: mailResult.provider,
+        message: successMessage,
+        email: normalizedEmail,
+      },
+    };
+  }
+
+  const allowFallback = process.env.ALLOW_OTP_FALLBACK === "true" || process.env.NODE_ENV !== "production";
+  if (allowFallback) {
+    return {
+      httpStatus: statusCode,
+      body: {
+        success: true,
+        emailSent: false,
+        emailError: mailResult?.error || "Email delivery failed",
+        message: `Email delivery failed (${mailResult?.error || "no working email provider"}). Development verification code: ${otp}`,
+        email: normalizedEmail,
+        debugOtp: otp,
+      },
+    };
+  }
+
+  return {
+    httpStatus: 502,
+    body: {
+      success: false,
+      otpPending: true,
+      emailSent: false,
+      emailError: mailResult?.error || "Email delivery failed",
+      message: "Account created, but we could not send the verification OTP email. Please check email server configuration or click Resend OTP.",
+      email: normalizedEmail,
+    },
+  };
+};
+
 // Register new teacher
 exports.registerTeacher = async (req, res) => {
   try {
@@ -93,37 +191,13 @@ exports.registerTeacher = async (req, res) => {
       return res.status(400).json({ success: false, message: pwdCheck.message });
     }
 
-    const normalizedEmail = email.trim().toLowerCase();
+    const normalizedEmail = normalizeEmailAddress(email);
     const existingUser = await User.findOne({ email: normalizedEmail });
 
-    let user;
-    if (existingUser) {
-      if (existingUser.verified) {
-        return res.status(409).json({ success: false, message: "Email already registered. Please login instead." });
-      }
-      // If user registered earlier but didn't complete OTP verification, allow updating credentials
-      existingUser.name = name.trim();
-      existingUser.password = password;
-      await existingUser.save();
-      user = existingUser;
-    } else {
-      user = new User({
-        email: normalizedEmail,
-        password,
-        name: name.trim(),
-        role: "teacher",
-        verified: false,
-      });
-      await user.save();
-      await TeacherProfile.findOneAndUpdate(
-        { userId: user._id },
-        { userId: user._id },
-        { upsert: true, new: true }
-      );
+    if (existingUser && existingUser.verified) {
+      return res.status(409).json({ success: false, message: "Email already registered. Please login instead." });
     }
 
-    // Create distinct OTP token and send verification email for registration
-    const otp = await generateDistinctOTP(normalizedEmail, "registration");
     const isRateLimited = await OtpToken.checkRateLimit(normalizedEmail);
     if (isRateLimited) {
       return res.status(429).json({
@@ -132,30 +206,41 @@ exports.registerTeacher = async (req, res) => {
       });
     }
 
-    await OtpToken.createHashedOTP(normalizedEmail, otp, "registration");
-    console.log(`[REGISTER-TEACHER] 🔐 Fresh distinct OTP generated for ${normalizedEmail}: [${otp}]`);
-    
-    // Send email using verified Brevo API / Gmail SMTP fallback
-    const mailResult = await sendOTPViaGmail(normalizedEmail, otp);
-    if (!mailResult || !mailResult.success) {
-      console.warn('[REGISTER-TEACHER] Email delivery note for', normalizedEmail, mailResult?.error || mailResult?.reason);
+    let user;
+    if (existingUser) {
+      // If user registered earlier but didn't complete OTP verification, allow updating credentials
+      existingUser.name = name;
+      existingUser.password = password;
+      existingUser.role = "teacher";
+      await existingUser.save();
+      user = existingUser;
+    } else {
+      user = new User({
+        email: normalizedEmail,
+        password,
+        name,
+        role: "teacher",
+        verified: false,
+      });
+      await user.save();
     }
+
+    await TeacherProfile.findOneAndUpdate(
+      { userId: user._id },
+      { userId: user._id },
+      { upsert: true, new: true }
+    );
 
     logActivity({ userId: user._id, action: "register.teacher", req });
-    if (global && global.io) {
-      try {
-        global.io.emit('otp_sent', { email: normalizedEmail, success: true, context: 'registration' });
-      } catch (e) {}
-    }
 
-    return res.status(201).json({
-      success: true,
-      message: mailResult?.success
-        ? "Teacher registered successfully! A fresh 6-digit verification code has been sent to your email. Please check your inbox and spam folder."
-        : `Teacher registered! Verification code: ${otp}. Please enter it below to verify your account.`,
-      email: normalizedEmail,
-      debugOtp: otp,
+    const outcome = await issueAndSendRegistrationOtp({
+      normalizedEmail,
+      label: "REGISTER-TEACHER",
+      statusCode: 201,
+      successMessage: "Teacher registered successfully! A fresh 6-digit verification code has been sent to your email. Please check your inbox and spam folder.",
     });
+
+    return res.status(outcome.httpStatus).json(outcome.body);
   } catch (err) {
     console.error("registerTeacher error:", err);
     return res.status(500).json({ success: false, message: "Registration failed", error: err.message });
@@ -179,16 +264,26 @@ exports.registerInstitution = async (req, res) => {
       return res.status(400).json({ success: false, message: pwdCheck.message });
     }
 
-    const normalizedEmail = email.trim().toLowerCase();
+    const normalizedEmail = normalizeEmailAddress(email);
     const existingUser = await User.findOne({ email: normalizedEmail });
+
+    if (existingUser && existingUser.verified) {
+      return res.status(409).json({ success: false, message: "Email already registered. Please login instead." });
+    }
+
+    const isRateLimited = await OtpToken.checkRateLimit(normalizedEmail);
+    if (isRateLimited) {
+      return res.status(429).json({
+        success: false,
+        message: "Too many OTP requests. Please wait a while before requesting again."
+      });
+    }
 
     let user;
     if (existingUser) {
-      if (existingUser.verified) {
-        return res.status(409).json({ success: false, message: "Email already registered. Please login instead." });
-      }
       existingUser.name = contactName || institutionName;
       existingUser.password = password;
+      existingUser.role = "institution";
       await existingUser.save();
       user = existingUser;
     } else {
@@ -200,46 +295,24 @@ exports.registerInstitution = async (req, res) => {
         verified: false,
       });
       await user.save();
-      await InstitutionProfile.findOneAndUpdate(
-        { userId: user._id },
-        { userId: user._id, institutionName },
-        { upsert: true, new: true }
-      );
     }
 
-    // Create distinct OTP token and send verification email for registration
-    const otp = await generateDistinctOTP(normalizedEmail, "registration");
-    const isRateLimited = await OtpToken.checkRateLimit(normalizedEmail);
-    if (isRateLimited) {
-      return res.status(429).json({
-        success: false,
-        message: "Too many OTP requests. Please wait a while before requesting again."
-      });
-    }
-
-    await OtpToken.createHashedOTP(normalizedEmail, otp, "registration");
-    console.log(`[REGISTER-INSTITUTION] 🔐 Fresh distinct OTP generated for ${normalizedEmail}: [${otp}]`);
-
-    const mailResult = await sendOTPViaGmail(normalizedEmail, otp);
-    if (!mailResult || !mailResult.success) {
-      console.warn('[REGISTER-INSTITUTION] Email delivery note for', normalizedEmail, mailResult?.error || mailResult?.reason);
-    }
+    await InstitutionProfile.findOneAndUpdate(
+      { userId: user._id },
+      { userId: user._id, institutionName },
+      { upsert: true, new: true }
+    );
 
     logActivity({ userId: user._id, action: "register.institution", req });
-    if (global && global.io) {
-      try {
-        global.io.emit('otp_sent', { email: normalizedEmail, success: true, context: 'registration' });
-      } catch (e) {}
-    }
 
-    return res.status(201).json({
-      success: true,
-      message: mailResult?.success
-        ? "Institution registered successfully! A fresh 6-digit verification code has been sent to your email. Please check your inbox and spam folder."
-        : `Institution registered! Verification code: ${otp}. Please enter it below to verify your account.`,
-      email: normalizedEmail,
-      debugOtp: otp,
+    const outcome = await issueAndSendRegistrationOtp({
+      normalizedEmail,
+      label: "REGISTER-INSTITUTION",
+      statusCode: 201,
+      successMessage: "Institution registered successfully! A fresh 6-digit verification code has been sent to your email. Please check your inbox and spam folder.",
     });
+
+    return res.status(outcome.httpStatus).json(outcome.body);
   } catch (err) {
     console.error("registerInstitution error:", err);
     return res.status(500).json({ success: false, message: "Registration failed", error: err.message });
@@ -290,6 +363,13 @@ exports.verifyOTP = async (req, res) => {
       });
     }
 
+    if (activeTokens.every((t) => t.attempts >= 5)) {
+      return res.status(400).json({
+        success: false,
+        message: "Maximum verification attempts exceeded. Please click 'Resend OTP' to receive a new code."
+      });
+    }
+
     let matchedToken = null;
     for (const token of activeTokens) {
       if (token.attempts >= 5) continue;
@@ -314,11 +394,13 @@ exports.verifyOTP = async (req, res) => {
     matchedToken.used = true;
     await matchedToken.save();
     await User.updateOne({ _id: user._id }, { verified: true });
+    user.verified = true;
     await OtpToken.updateMany({ email: normalizedEmail, purpose: "registration" }, { used: true });
     logActivity({ userId: user._id, email: normalizedEmail, action: "verify.otp", req });
 
     const accessToken = generateAccessToken(user._id, user.role);
     const refreshToken = generateRefreshToken(user._id);
+    const userPayload = await ensureInstitutionProfileAndBuildUserPayload(user, req.body?.institutionName);
 
     return res.status(200).json({
       success: true,
@@ -326,14 +408,7 @@ exports.verifyOTP = async (req, res) => {
       accessToken,
       refreshToken,
       verified: true,
-      user: {
-        id: user._id,
-        _id: user._id,
-        email: user.email,
-        name: user.name,
-        role: user.role,
-        verified: true
-      }
+      user: userPayload,
     });
   } catch (err) {
     console.error("verifyOTP error:", err);
@@ -367,23 +442,14 @@ exports.resendOTP = async (req, res) => {
       });
     }
 
-    const otp = await generateDistinctOTP(normalizedEmail, "registration");
-    await OtpToken.createHashedOTP(normalizedEmail, otp, "registration");
-    console.log(`[RESEND-OTP] 🔄 Fresh distinct OTP generated for ${normalizedEmail}: [${otp}]`);
-
-    const mailResult = await sendOTPViaGmail(normalizedEmail, otp);
-    if (!mailResult || !mailResult.success) {
-      console.warn('[RESEND-OTP] Email delivery note for', normalizedEmail, mailResult?.error || mailResult?.reason);
-    }
-
-    return res.status(200).json({
-      success: true,
-      message: mailResult?.success
-        ? `A fresh 6-digit verification code has been sent to ${normalizedEmail}! Please check your inbox and spam folder.`
-        : `Fresh verification code generated: ${otp}. Please enter it below.`,
-      email: normalizedEmail,
-      debugOtp: otp,
+    const outcome = await issueAndSendRegistrationOtp({
+      normalizedEmail,
+      label: "RESEND-OTP",
+      statusCode: 200,
+      successMessage: `A fresh 6-digit verification code has been sent to ${normalizedEmail}! Please check your inbox and spam folder.`,
     });
+
+    return res.status(outcome.httpStatus).json(outcome.body);
   } catch (err) {
     console.error("resendOTP error:", err);
     return res.status(500).json({ success: false, message: "Failed to resend OTP", error: err.message });
@@ -408,8 +474,9 @@ exports.refreshToken = async (req, res) => {
 
     const accessToken = generateAccessToken(user._id, user.role)
     const newRefreshToken = generateRefreshToken(user._id)
+    const userPayload = await ensureInstitutionProfileAndBuildUserPayload(user)
 
-    res.json({ accessToken, refreshToken: newRefreshToken, user: { id: user._id, email: user.email, name: user.name, role: user.role } })
+    res.json({ accessToken, refreshToken: newRefreshToken, user: userPayload })
   } catch (err) {
     console.error('refreshToken error:', err)
     res.status(500).json({ message: 'Failed to refresh token', error: err.message })
@@ -423,8 +490,9 @@ exports.login = async (req, res) => {
     if (!email || !password) {
       return res.status(400).json({ message: "Email and password required" });
     }
-    
-    const user = await User.findOne({ email }).select("+password");
+
+    const normalizedEmail = normalizeEmailAddress(email);
+    const user = await User.findOne({ email: normalizedEmail }).select("+password");
     if (!user) {
       return res.status(401).json({ message: "Invalid credentials" });
     }
@@ -440,13 +508,18 @@ exports.login = async (req, res) => {
     }
     
     if (!user.verified) {
-      return res.status(403).json({ message: "User not verified" });
+      return res.status(403).json({
+        message: "Account not verified. Please verify your email with the OTP.",
+        requiresVerification: true,
+        email: user.email,
+      });
     }
     
     const accessToken = generateAccessToken(user._id, user.role);
     const refreshToken = generateRefreshToken(user._id);
+    const userPayload = await ensureInstitutionProfileAndBuildUserPayload(user);
     logActivity({ userId: user._id, email, action: "login", req });
-    res.json({ accessToken, refreshToken, user: { id: user._id, email: user.email, name: user.name, role: user.role } });
+    res.json({ accessToken, refreshToken, user: userPayload });
   } catch (err) {
     console.error("login error:", err);
     res.status(500).json({ message: "Login failed", error: err.message });
@@ -459,11 +532,12 @@ exports.forgotPassword = async (req, res) => {
     const { email } = req.body;
     if (!email) return res.status(400).json({ message: "Email required" });
 
-    const user = await User.findOne({ email });
+    const normalizedEmail = normalizeEmailAddress(email);
+    const user = await User.findOne({ email: normalizedEmail });
     if (!user) return res.status(404).json({ message: "User not found" });
 
     // Check rate limiting
-    const isRateLimited = await OtpToken.checkRateLimit(email);
+    const isRateLimited = await OtpToken.checkRateLimit(normalizedEmail);
     if (isRateLimited) {
       return res.status(429).json({
         message: "Too many password reset requests. Please try again in an hour."
@@ -471,10 +545,30 @@ exports.forgotPassword = async (req, res) => {
     }
 
     const otp = generateOTP();
-    await OtpToken.createHashedOTP(email, otp, "password-reset");
-    await sendOTPViaGmail(email, otp);
-    logActivity({ userId: user._id, email, action: "forgot.password", req });
-    res.json({ message: "Password reset OTP sent to your email" });
+    await OtpToken.createHashedOTP(normalizedEmail, otp, "password-reset");
+    const mailResult = await sendOTPViaGmail(normalizedEmail, otp);
+    logActivity({ userId: user._id, email: normalizedEmail, action: "forgot.password", req });
+
+    if (!mailResult || !mailResult.success) {
+      console.error("[FORGOT-PASSWORD] Email delivery failed for", normalizedEmail, mailResult?.error);
+      const allowFallback = process.env.ALLOW_OTP_FALLBACK === "true" || process.env.NODE_ENV !== "production";
+      if (allowFallback) {
+        return res.json({
+          success: true,
+          emailSent: false,
+          emailError: mailResult?.error || "Email delivery failed",
+          message: `Email delivery failed (${mailResult?.error || "no working email provider"}). Development reset code: ${otp}`,
+          debugOtp: otp,
+        });
+      }
+      return res.status(502).json({
+        success: false,
+        emailSent: false,
+        message: "Could not send password reset OTP email. Please verify email configuration and try again.",
+        emailError: mailResult?.error || "Email delivery failed",
+      });
+    }
+    res.json({ success: true, emailSent: true, message: "Password reset OTP sent to your email" });
   } catch (err) {
     console.error("forgotPassword error:", err);
     res.status(500).json({ message: "Failed to send password reset OTP", error: err.message });
@@ -512,12 +606,13 @@ exports.resetPassword = async (req, res) => {
       return res.status(400).json({ message: verifyError.message });
     }
 
-    const user = await User.findOne({ email });
+    const normalizedEmail = normalizeEmailAddress(email);
+    const user = await User.findOne({ email: normalizedEmail });
     if (!user) return res.status(404).json({ message: "User not found" });
 
     user.password = newPassword;
     await user.save();
-    logActivity({ userId: user._id, email, action: "reset.password", req });
+    logActivity({ userId: user._id, email: normalizedEmail, action: "reset.password", req });
     res.json({ message: "Password reset successful" });
   } catch (err) {
     console.error("resetPassword error:", err);
@@ -595,18 +690,14 @@ exports.googleCallback = async (req, res) => {
 
     const accessToken = generateAccessToken(user._id, user.role);
     const refreshToken = generateRefreshToken(user._id);
+    const userPayload = await ensureInstitutionProfileAndBuildUserPayload(user, name);
     logActivity({ userId: user._id, email, action: "google.login", req });
 
     res.json({
       message: "Login successful",
       accessToken,
       refreshToken,
-      user: {
-        id: user._id,
-        email: user.email,
-        name: user.name,
-        role: user.role,
-      },
+      user: userPayload,
     });
   } catch (error) {
     console.error("[GOOGLE CALLBACK] Error:", error);

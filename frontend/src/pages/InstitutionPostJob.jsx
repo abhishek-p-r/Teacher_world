@@ -8,6 +8,7 @@ import Logo from "../components/Logo"
 import KarnatakaMap from "../components/KarnatakaMap"
 
 import { API_URL } from "../config/api"
+import { getAuthToken, refreshAccessToken } from "../lib/auth"
 
 export default function InstitutionPostJob() {
   const navigate = useNavigate()
@@ -60,52 +61,96 @@ export default function InstitutionPostJob() {
     }
   }
   const [loading, setLoading] = useState(false)
-  const token = localStorage.getItem("accessToken")
+  const [error, setError] = useState("")
 
   const handleChange = (field, value) => {
     setFormData((prev) => ({ ...prev, [field]: value }))
+    if (error) setError("")
   }
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+    setError("")
+
+    let currentUser = null
+    try {
+      currentUser = JSON.parse(localStorage.getItem("user") || "null")
+    } catch (_) {
+      currentUser = null
+    }
+    if (!currentUser || currentUser.role !== "institution") {
+      setError("Only institution accounts can post jobs. Please sign in with an institution account.")
+      return
+    }
+
+    let token = getAuthToken()
+    if (!token) {
+      setError("Your session has expired. Please log in again.")
+      navigate("/login-institution")
+      return
+    }
+
     setLoading(true)
 
     try {
-      // Prepare payload and ensure coordinates are present
       const payload = { ...formData }
 
-      const hasLat = payload.latitude !== undefined && payload.latitude !== null && payload.latitude !== ''
-      const hasLng = payload.longitude !== undefined && payload.longitude !== null && payload.longitude !== ''
+      const hasLat = payload.latitude !== undefined && payload.latitude !== null && String(payload.latitude).trim() !== ""
+      const hasLng = payload.longitude !== undefined && payload.longitude !== null && String(payload.longitude).trim() !== ""
 
-      // Try browser geolocation if manual coords not provided
+      if (hasLat) {
+        const parsedLat = Number.parseFloat(payload.latitude)
+        if (!Number.isFinite(parsedLat)) {
+          setError("Please enter a valid numeric latitude.")
+          setLoading(false)
+          return
+        }
+        payload.latitude = parsedLat
+      } else {
+        delete payload.latitude
+      }
+
+      if (hasLng) {
+        const parsedLng = Number.parseFloat(payload.longitude)
+        if (!Number.isFinite(parsedLng)) {
+          setError("Please enter a valid numeric longitude.")
+          setLoading(false)
+          return
+        }
+        payload.longitude = parsedLng
+      } else {
+        delete payload.longitude
+      }
+
+      // Best-effort geolocation/geocoding; never block job creation if unavailable
       const getPosition = () =>
         new Promise((resolve, reject) => {
-          if (!navigator.geolocation) return reject(new Error('Geolocation not supported'))
+          if (!navigator.geolocation) return reject(new Error("Geolocation not supported"))
           navigator.geolocation.getCurrentPosition(
             (pos) => resolve(pos.coords),
             (err) => reject(err),
-            { enableHighAccuracy: true, timeout: 10000 }
+            { enableHighAccuracy: false, timeout: 4000 }
           )
         })
 
       const geocodeFromAddress = async (pin, city, state) => {
         try {
-          const parts = [pin, city, state].filter(Boolean).join(' ')
+          const parts = [pin, city, state].filter(Boolean).join(" ")
           if (!parts) return null
           const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(parts)}&limit=1`
-          const res = await fetch(url, { headers: { 'Accept-Language': 'en' } })
+          const res = await fetch(url, { headers: { "Accept-Language": "en" } })
           if (!res.ok) return null
           const results = await res.json()
           if (!results || results.length === 0) return null
           const r = results[0]
-          return { latitude: Number.parseFloat(r.lat), longitude: Number.parseFloat(r.lon) }
+          const lat = Number.parseFloat(r.lat)
+          const lng = Number.parseFloat(r.lon)
+          if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null
+          return { latitude: lat, longitude: lng }
         } catch (e) {
           return null
         }
       }
-
-      if (hasLat) payload.latitude = Number.parseFloat(payload.latitude)
-      if (hasLng) payload.longitude = Number.parseFloat(payload.longitude)
 
       if (!hasLat || !hasLng) {
         let coords = null
@@ -115,28 +160,46 @@ export default function InstitutionPostJob() {
           // ignore and try geocode
         }
 
-        if (!coords) {
+        if (coords && Number.isFinite(coords.latitude) && Number.isFinite(coords.longitude)) {
+          payload.latitude = coords.latitude
+          payload.longitude = coords.longitude
+        } else {
           const geo = await geocodeFromAddress(payload.pinCode, payload.city, payload.state)
           if (geo) {
             payload.latitude = geo.latitude
             payload.longitude = geo.longitude
-          } else {
-            setLoading(false)
-            alert('Unable to determine location. Please allow location access or enter latitude and longitude in the form.')
-            return
           }
-        } else {
-          payload.latitude = coords.latitude
-          payload.longitude = coords.longitude
         }
       }
 
-      await axios.post(`${API_URL}/jobs`, payload, { headers: { Authorization: `Bearer ${token}` } })
+      const postWithToken = (authToken) =>
+        axios.post(`${API_URL}/jobs`, payload, {
+          headers: { Authorization: `Bearer ${authToken}` },
+        })
+
+      try {
+        await postWithToken(token)
+      } catch (postErr) {
+        const status = postErr.response?.status
+        if (status === 401 || status === 403) {
+          const refreshed = await refreshAccessToken()
+          if (refreshed) {
+            await postWithToken(refreshed)
+          } else {
+            throw postErr
+          }
+        } else {
+          throw postErr
+        }
+      }
+
       alert("Job posted successfully!")
       navigate("/dashboard/institution")
     } catch (error) {
       console.error("Failed to post job:", error)
-      alert("Failed to post job")
+      const msg = error.response?.data?.message || error.message || "Failed to post job"
+      setError(msg)
+      alert(msg)
     } finally {
       setLoading(false)
     }
@@ -161,6 +224,12 @@ export default function InstitutionPostJob() {
             <h1>Post a New Job</h1>
             <p style={{ color: "#666" }}>Fill in the details to attract the best teachers</p>
           </div>
+
+          {error && (
+            <div style={{ background: "#fee2e2", color: "#991b1b", padding: "1rem", borderRadius: "6px", marginBottom: "1.5rem", fontWeight: "500" }}>
+              ⚠️ {error}
+            </div>
+          )}
 
           <form onSubmit={handleSubmit} className="card">
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1.5rem", marginBottom: "2rem" }}>
@@ -296,13 +365,11 @@ export default function InstitutionPostJob() {
                   onChange={(e) => handleChange("jobType", e.target.value)}
                   className="form-control"
                 >
-                  <option value="Teaching">Teaching</option>
-                  {/* <option value="Software Development">Software Development</option>
-                  <option value="Marketing">Marketing</option>
-                  <option value="Graphic Design">Graphic Design</option>
-                  <option value="Sales">Sales</option>
-                  <option value="Front Desk">Front Desk</option>
-                  <option value="Data Entry">Data Entry</option> */}
+                  <option value="full-time">Full-time</option>
+                  <option value="part-time">Part-time</option>
+                  <option value="contract">Contract</option>
+                  <option value="temporary">Temporary</option>
+                  <option value="teaching">Teaching</option>
                 </select>
               </div>
 
@@ -324,13 +391,13 @@ export default function InstitutionPostJob() {
                   onChange={(e) => handleChange("employmentType", e.target.value)}
                   className="form-control"
                 >
-                  <option value="Full-time">Full-time</option>
-                  <option value="Part-time">Part-time</option>
-                  <option value="Contract">Contract</option>
-                  <option value="Internship">Internship</option>
-                  <option value="Temporary">Temporary</option>
-                  <option value="Freelance">Freelance</option>
-                  <option value="Remote">Remote</option>
+                  <option value="full-time">Full-time</option>
+                  <option value="part-time">Part-time</option>
+                  <option value="contract">Contract</option>
+                  <option value="temporary">Temporary</option>
+                  <option value="internship">Internship</option>
+                  <option value="freelance">Freelance</option>
+                  <option value="remote">Remote</option>
                 </select>
               </div>
 

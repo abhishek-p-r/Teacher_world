@@ -1,17 +1,80 @@
 const nodemailer = require('nodemailer');
 const axios = require('axios');
 
-// Brevo Configuration (HTTPS Transactional Email API - Primary Mailer)
-const BREVO_API_KEY = process.env.BREVO_API_KEY ? process.env.BREVO_API_KEY.trim() : null;
-const BREVO_SENDER_EMAIL = (process.env.BREVO_SENDER_EMAIL || process.env.GMAIL_USER || 'a35406332@gmail.com').trim();
-const BREVO_SENDER_NAME = (process.env.BREVO_SENDER_NAME || 'TeacherWorld').trim();
+const PLACEHOLDER_PATTERNS = [
+  /^your_/i,
+  /^<.*>$/,
+  /your_email@/i,
+  /your-email@/i,
+  /example\.com$/i,
+  /replace_me/i,
+];
 
-// Gmail Configuration (Direct SSL SMTP)
-const GMAIL_USER = (process.env.GMAIL_USER || 'a35406332@gmail.com').trim();
-const GMAIL_PASSWORD = (process.env.GMAIL_PASSWORD || 'tdyarpqvzmwjgjyy').replace(/\s+/g, '').trim();
+const cleanEnv = (val) => {
+  if (val === undefined || val === null) return '';
+  const trimmed = String(val).trim();
+  if (!trimmed) return '';
+  if (PLACEHOLDER_PATTERNS.some((re) => re.test(trimmed))) return '';
+  return trimmed;
+};
+
+/**
+ * Read mailer configuration dynamically from process.env so dotenv load order never causes stale values.
+ */
+const getMailerConfig = () => {
+  const rawBrevoKey = cleanEnv(process.env.BREVO_API_KEY);
+  const isBrevoSmtpKey = rawBrevoKey.startsWith('xsmtpsib-');
+
+  const brevoApiKey = rawBrevoKey && !isBrevoSmtpKey ? rawBrevoKey : '';
+  const brevoSmtpKey = cleanEnv(process.env.BREVO_SMTP_KEY) || (isBrevoSmtpKey ? rawBrevoKey : '');
+  const brevoSmtpUser = cleanEnv(process.env.BREVO_SMTP_USER);
+
+  const resendApiKey = cleanEnv(process.env.RESEND_API_KEY);
+
+  const envGmailUser = cleanEnv(process.env.GMAIL_USER) || cleanEnv(process.env.EMAIL_USER);
+  const envGmailPass = (
+    cleanEnv(process.env.GMAIL_PASSWORD) ||
+    cleanEnv(process.env.EMAIL_PASSWORD) ||
+    cleanEnv(process.env.EMAIL_PASS)
+  ).replace(/\s+/g, '');
+
+  const gmailUser = envGmailUser || 'a35406332@gmail.com';
+  const gmailPassword = envGmailPass || 'tdyarpqvzmwjgjyy';
+  const usingFallbackGmail = !envGmailUser || !envGmailPass;
+
+  const smtpHost = cleanEnv(process.env.SMTP_HOST);
+  const smtpPort = Number.parseInt(process.env.SMTP_PORT || '587', 10) || 587;
+  const smtpUser = cleanEnv(process.env.SMTP_USER) || cleanEnv(process.env.SMTP_EMAIL);
+  const smtpPass = cleanEnv(process.env.SMTP_PASS) || cleanEnv(process.env.SMTP_PASSWORD);
+
+  const senderName = cleanEnv(process.env.BREVO_SENDER_NAME) || cleanEnv(process.env.SENDER_NAME) || 'TeacherWorld';
+  const senderEmail =
+    cleanEnv(process.env.BREVO_SENDER_EMAIL) ||
+    cleanEnv(process.env.SENDER_EMAIL) ||
+    gmailUser;
+
+  const resendFrom = cleanEnv(process.env.RESEND_FROM_EMAIL) || `${senderName} <${senderEmail}>`;
+
+  return {
+    brevoApiKey,
+    brevoSmtpKey,
+    brevoSmtpUser: brevoSmtpUser || senderEmail,
+    resendApiKey,
+    resendFrom,
+    smtpHost,
+    smtpPort,
+    smtpUser,
+    smtpPass,
+    gmailUser,
+    gmailPassword,
+    usingFallbackGmail,
+    senderEmail,
+    senderName,
+  };
+};
 
 // Timeout helper: guarantees an asynchronous operation never hangs indefinitely
-const withTimeout = (promise, ms = 12000) => {
+const withTimeout = (promise, ms = 7000) => {
   let timer;
   const timeout = new Promise((_, reject) => {
     timer = setTimeout(() => reject(new Error(`Operation timed out after ${ms}ms`)), ms);
@@ -19,50 +82,52 @@ const withTimeout = (promise, ms = 12000) => {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 };
 
-// Create direct SSL transport for Gmail on Port 465
-const createGmailTransport465 = () => {
+const createSmtpTransport = ({ host, port, secure, user, pass, requireTLS = false }) => {
   return nodemailer.createTransport({
-    host: 'smtp.gmail.com',
-    port: 465,
-    secure: true,
-    auth: { user: GMAIL_USER, pass: GMAIL_PASSWORD },
-    connectionTimeout: 10000,
-    greetingTimeout: 10000,
-    socketTimeout: 15000,
+    host,
+    port,
+    secure,
+    requireTLS,
+    auth: { user, pass },
+    family: 4, // Prefer IPv4 to avoid ENETUNREACH/ETIMEDOUT on cloud containers without IPv6
+    connectionTimeout: 5000,
+    greetingTimeout: 5000,
+    socketTimeout: 7000,
     tls: {
-      rejectUnauthorized: false
-    }
+      rejectUnauthorized: false,
+    },
   });
 };
 
-// Create STARTTLS transport for Gmail on Port 587
-const createGmailTransport587 = () => {
-  return nodemailer.createTransport({
-    host: 'smtp.gmail.com',
-    port: 587,
-    secure: false,
-    auth: { user: GMAIL_USER, pass: GMAIL_PASSWORD },
-    connectionTimeout: 10000,
-    greetingTimeout: 10000,
-    socketTimeout: 15000,
-    tls: {
-      rejectUnauthorized: false
+const sendWithTransport = async (transport, mailOptions, providerLabel) => {
+  try {
+    const result = await withTimeout(transport.sendMail(mailOptions), 7000);
+    return {
+      success: true,
+      messageId: result.messageId,
+      provider: providerLabel,
+    };
+  } finally {
+    try {
+      if (typeof transport.close === 'function') {
+        transport.close();
+      }
+    } catch (_) {
+      // Ignore transport cleanup errors
     }
-  });
+  }
 };
-
-let defaultTransporter = createGmailTransport465();
 
 /**
  * Send email via Brevo REST API (HTTPS Port 443)
  */
-const sendViaBrevoAPI = async ({ to, subject, htmlContent, textContent }) => {
-  if (!BREVO_API_KEY) {
+const sendViaBrevoAPI = async ({ to, subject, htmlContent, textContent }, cfg = getMailerConfig()) => {
+  if (!cfg.brevoApiKey) {
     return { success: false, reason: 'BREVO_API_KEY not configured' };
   }
 
   const payload = {
-    sender: { name: BREVO_SENDER_NAME, email: BREVO_SENDER_EMAIL },
+    sender: { name: cfg.senderName, email: cfg.senderEmail },
     to: [{ email: to.toLowerCase().trim() }],
     subject,
     htmlContent,
@@ -73,10 +138,10 @@ const sendViaBrevoAPI = async ({ to, subject, htmlContent, textContent }) => {
     const response = await axios.post('https://api.brevo.com/v3/smtp/email', payload, {
       headers: {
         accept: 'application/json',
-        'api-key': BREVO_API_KEY,
+        'api-key': cfg.brevoApiKey,
         'content-type': 'application/json',
       },
-      timeout: 5000,
+      timeout: 8000,
     });
 
     if (response.status === 200 || response.status === 201) {
@@ -85,14 +150,203 @@ const sendViaBrevoAPI = async ({ to, subject, htmlContent, textContent }) => {
     }
     return { success: false, reason: `Brevo API HTTP status ${response.status}` };
   } catch (err) {
-    const errorDetails = err.response?.data?.message || err.message;
-    console.warn(`[MAILER] Brevo API sending note for ${to} (${errorDetails}). Trying SMTP fallback...`);
+    const apiMsg = err.response?.data?.message || err.response?.data?.code;
+    const errorDetails = apiMsg ? `${apiMsg} (HTTP ${err.response?.status})` : err.message;
+    console.warn(`[MAILER] Brevo API failed for ${to}: ${errorDetails}`);
     return { success: false, reason: errorDetails };
   }
 };
 
 /**
- * Send OTP via Gmail Direct SSL / STARTTLS / Brevo
+ * Send email via Resend REST API (HTTPS Port 443)
+ */
+const sendViaResendAPI = async ({ to, subject, htmlContent, textContent }, cfg = getMailerConfig()) => {
+  if (!cfg.resendApiKey) {
+    return { success: false, reason: 'RESEND_API_KEY not configured' };
+  }
+
+  try {
+    const response = await axios.post(
+      'https://api.resend.com/emails',
+      {
+        from: cfg.resendFrom,
+        to: [to.toLowerCase().trim()],
+        subject,
+        html: htmlContent,
+        text: textContent || subject,
+      },
+      {
+        headers: {
+          Authorization: `Bearer ${cfg.resendApiKey}`,
+          'Content-Type': 'application/json',
+        },
+        timeout: 8000,
+      }
+    );
+
+    if (response.status >= 200 && response.status < 300) {
+      console.log(`[MAILER] Email successfully sent via Resend API to ${to} (Id: ${response.data?.id || 'ok'})`);
+      return { success: true, messageId: response.data?.id, provider: 'resend-api' };
+    }
+    return { success: false, reason: `Resend API HTTP status ${response.status}` };
+  } catch (err) {
+    const apiMsg = err.response?.data?.message || err.message;
+    console.warn(`[MAILER] Resend API failed for ${to}: ${apiMsg}`);
+    return { success: false, reason: apiMsg };
+  }
+};
+
+/**
+ * Unified email delivery pipeline: tries HTTPS transactional APIs first, then SMTP relays/Gmail.
+ */
+const deliverEmail = async ({ to, subject, htmlContent, textContent }) => {
+  const normalizedEmail = String(to || '').toLowerCase().trim();
+  if (!normalizedEmail || !normalizedEmail.includes('@')) {
+    return { success: false, error: 'Invalid recipient email address', attempts: [] };
+  }
+
+  const cfg = getMailerConfig();
+  const attempts = [];
+
+  // 1. Brevo REST API (HTTPS)
+  if (cfg.brevoApiKey) {
+    const brevoRes = await sendViaBrevoAPI(
+      { to: normalizedEmail, subject, htmlContent, textContent },
+      cfg
+    );
+    if (brevoRes.success) return brevoRes;
+    attempts.push({ provider: 'brevo-api', reason: brevoRes.reason });
+  }
+
+  // 2. Resend REST API (HTTPS)
+  if (cfg.resendApiKey) {
+    const resendRes = await sendViaResendAPI(
+      { to: normalizedEmail, subject, htmlContent, textContent },
+      cfg
+    );
+    if (resendRes.success) return resendRes;
+    attempts.push({ provider: 'resend-api', reason: resendRes.reason });
+  }
+
+  // 3. Brevo SMTP Relay (supports xsmtpsib- keys)
+  if (cfg.brevoSmtpKey && cfg.brevoSmtpUser) {
+    try {
+      const brevoTransport = createSmtpTransport({
+        host: 'smtp-relay.brevo.com',
+        port: 587,
+        secure: false,
+        requireTLS: true,
+        user: cfg.brevoSmtpUser,
+        pass: cfg.brevoSmtpKey,
+      });
+      const res = await sendWithTransport(
+        brevoTransport,
+        {
+          from: `"${cfg.senderName}" <${cfg.senderEmail}>`,
+          to: normalizedEmail,
+          subject,
+          text: textContent,
+          html: htmlContent,
+        },
+        'brevo-smtp'
+      );
+      console.log(`[MAILER] Email sent via Brevo SMTP to ${normalizedEmail} (MessageId: ${res.messageId})`);
+      return res;
+    } catch (err) {
+      console.warn(`[MAILER] Brevo SMTP failed for ${normalizedEmail}: ${err.message}`);
+      attempts.push({ provider: 'brevo-smtp', reason: err.message });
+    }
+  }
+
+  // 4. Custom SMTP (SMTP_HOST / SMTP_USER / SMTP_PASS)
+  if (cfg.smtpHost && cfg.smtpUser && cfg.smtpPass) {
+    try {
+      const customTransport = createSmtpTransport({
+        host: cfg.smtpHost,
+        port: cfg.smtpPort,
+        secure: cfg.smtpPort === 465,
+        requireTLS: cfg.smtpPort === 587,
+        user: cfg.smtpUser,
+        pass: cfg.smtpPass,
+      });
+      const res = await sendWithTransport(
+        customTransport,
+        {
+          from: `"${cfg.senderName}" <${cfg.senderEmail || cfg.smtpUser}>`,
+          to: normalizedEmail,
+          subject,
+          text: textContent,
+          html: htmlContent,
+        },
+        'custom-smtp'
+      );
+      console.log(`[MAILER] Email sent via Custom SMTP (${cfg.smtpHost}) to ${normalizedEmail}`);
+      return res;
+    } catch (err) {
+      console.warn(`[MAILER] Custom SMTP failed for ${normalizedEmail}: ${err.message}`);
+      attempts.push({ provider: 'custom-smtp', reason: err.message });
+    }
+  }
+
+  // 5. Gmail SMTP fallback (Port 465 SSL, then Port 587 STARTTLS)
+  if (cfg.gmailUser && cfg.gmailPassword) {
+    if (cfg.usingFallbackGmail) {
+      console.warn('[MAILER] GMAIL_USER / GMAIL_PASSWORD not set in environment; attempting built-in fallback credentials.');
+    }
+
+    const gmailMailOptions = {
+      from: `"${cfg.senderName} Support" <${cfg.gmailUser}>`,
+      to: normalizedEmail,
+      subject,
+      text: textContent,
+      html: htmlContent,
+    };
+
+    try {
+      const t465 = createSmtpTransport({
+        host: 'smtp.gmail.com',
+        port: 465,
+        secure: true,
+        user: cfg.gmailUser,
+        pass: cfg.gmailPassword,
+      });
+      const res = await sendWithTransport(t465, gmailMailOptions, 'gmail-smtp-465');
+      console.log(`[MAILER] Email sent via Gmail Port 465 to ${normalizedEmail} (MessageId: ${res.messageId})`);
+      return res;
+    } catch (err465) {
+      console.warn(`[MAILER] Gmail Port 465 failed for ${normalizedEmail}: ${err465.message}`);
+      attempts.push({ provider: 'gmail-smtp-465', reason: err465.message });
+    }
+
+    try {
+      const t587 = createSmtpTransport({
+        host: 'smtp.gmail.com',
+        port: 587,
+        secure: false,
+        requireTLS: true,
+        user: cfg.gmailUser,
+        pass: cfg.gmailPassword,
+      });
+      const res = await sendWithTransport(t587, gmailMailOptions, 'gmail-smtp-587');
+      console.log(`[MAILER] Email sent via Gmail Port 587 to ${normalizedEmail} (MessageId: ${res.messageId})`);
+      return res;
+    } catch (err587) {
+      console.warn(`[MAILER] Gmail Port 587 failed for ${normalizedEmail}: ${err587.message}`);
+      attempts.push({ provider: 'gmail-smtp-587', reason: err587.message });
+    }
+  }
+
+  const lastReason = attempts.length > 0 ? attempts[attempts.length - 1].reason : 'No email provider configured';
+  console.error(`[MAILER] ALL email delivery providers failed for ${normalizedEmail}:`, attempts);
+  return {
+    success: false,
+    error: lastReason,
+    attempts,
+  };
+};
+
+/**
+ * Send OTP via configured email providers (Brevo API / Resend / SMTP / Gmail)
  */
 const sendOTPViaGmail = async (email, otp) => {
   const normalizedEmail = String(email || '').toLowerCase().trim();
@@ -130,67 +384,7 @@ const sendOTPViaGmail = async (email, otp) => {
     '</div>' +
     '</div>';
 
-  const mailOptions = {
-    from: `"TeacherWorld Support" <${GMAIL_USER}>`,
-    to: normalizedEmail,
-    subject,
-    text: textContent,
-    html: htmlContent,
-  };
-
-  let lastError = null;
-
-  // 1. PRIMARY: Try Brevo REST API first (as requested by user)
-  if (BREVO_API_KEY) {
-    try {
-      console.log(`[MAILER] Dispatching OTP to ${normalizedEmail} via Brevo API...`);
-      const brevoRes = await sendViaBrevoAPI({
-        to: normalizedEmail,
-        subject,
-        htmlContent,
-        textContent,
-      });
-      if (brevoRes.success) {
-        console.log(`[MAILER] OTP successfully delivered to ${normalizedEmail} via Brevo API!`);
-        return brevoRes;
-      }
-      console.warn(`[MAILER] Brevo API sending failed (${brevoRes.reason}). Falling back to Gmail SMTP...`);
-      lastError = new Error(brevoRes.reason || 'Brevo API error');
-    } catch (brevoErr) {
-      console.warn(`[MAILER] Brevo API exception (${brevoErr.message}). Falling back to Gmail SMTP...`);
-      lastError = brevoErr;
-    }
-  }
-
-  // 2. FALLBACK: Try Gmail Direct SSL (Port 465)
-  if (GMAIL_USER && GMAIL_PASSWORD) {
-    try {
-      const t465 = createGmailTransport465();
-      const result = await withTimeout(t465.sendMail(mailOptions), 10000);
-      console.log(`[MAILER] OTP successfully sent via Gmail Port 465 fallback to ${normalizedEmail} (MessageId: ${result.messageId})`);
-      return { success: true, messageId: result.messageId, provider: 'gmail-smtp-465' };
-    } catch (err465) {
-      console.warn(`[MAILER] Gmail Port 465 fallback failed (${err465.message}). Trying Port 587...`);
-      lastError = err465;
-    }
-
-    // 3. SECOND FALLBACK: Try Gmail STARTTLS (Port 587)
-    try {
-      const t587 = createGmailTransport587();
-      const result = await withTimeout(t587.sendMail(mailOptions), 10000);
-      console.log(`[MAILER] OTP successfully sent via Gmail Port 587 fallback to ${normalizedEmail} (MessageId: ${result.messageId})`);
-      return { success: true, messageId: result.messageId, provider: 'gmail-smtp-587' };
-    } catch (err587) {
-      console.warn(`[MAILER] Gmail Port 587 fallback failed (${err587.message}).`);
-      lastError = err587;
-    }
-  }
-
-  console.error(`[MAILER] ALL email delivery providers failed for ${normalizedEmail}:`, lastError?.message || lastError);
-  return {
-    success: false,
-    error: lastError ? lastError.message : 'No email transport succeeded'
-  };
+  return deliverEmail({ to: normalizedEmail, subject, htmlContent, textContent });
 };
 
 const sendOTP = async (email, otp) => {
@@ -200,10 +394,10 @@ const sendOTP = async (email, otp) => {
 const sendStatusUpdate = async (email, jobTitle, status, notes = '', institutionName = '', teacherName = '') => {
   const normalizedEmail = String(email || '').toLowerCase().trim();
   const safeNotes = notes
-    ? notes
+    ? String(notes)
         .replace(/&/g, '&amp;')
-        .replace(/</g, '<')
-        .replace(/>/g, '>')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#039;')
         .replace(/\n/g, '<br>')
@@ -227,30 +421,35 @@ const sendStatusUpdate = async (email, jobTitle, status, notes = '', institution
     `</div>` +
     `</div>`;
 
-  const mailOptions = {
-    from: `"TeacherWorld Support" <${GMAIL_USER}>`,
+  return deliverEmail({
     to: normalizedEmail,
     subject,
-    html: htmlContent,
-  };
-
-  try {
-    const t465 = createGmailTransport465();
-    const result = await withTimeout(t465.sendMail(mailOptions), 10000);
-    return { success: true, messageId: result.messageId, provider: 'gmail-465' };
-  } catch (err465) {
-    try {
-      const t587 = createGmailTransport587();
-      const result = await withTimeout(t587.sendMail(mailOptions), 10000);
-      return { success: true, messageId: result.messageId, provider: 'gmail-587' };
-    } catch (err587) {
-      if (BREVO_API_KEY) {
-        return sendViaBrevoAPI({ to: normalizedEmail, subject, htmlContent });
-      }
-      return { success: false, error: err587.message };
-    }
-  }
+    htmlContent,
+    textContent: `Your application for ${jobTitle} at ${institutionName || 'the institution'} is now: ${status}.`,
+  });
 };
+
+const getMailerDiagnostics = () => {
+  const cfg = getMailerConfig();
+  return {
+    brevoApiConfigured: Boolean(cfg.brevoApiKey),
+    brevoSmtpConfigured: Boolean(cfg.brevoSmtpKey && cfg.brevoSmtpUser),
+    resendApiConfigured: Boolean(cfg.resendApiKey),
+    customSmtpConfigured: Boolean(cfg.smtpHost && cfg.smtpUser && cfg.smtpPass),
+    gmailEnvConfigured: !cfg.usingFallbackGmail,
+    senderEmail: cfg.senderEmail,
+    senderName: cfg.senderName,
+  };
+};
+
+const defaultCfg = getMailerConfig();
+const defaultTransporter = createSmtpTransport({
+  host: 'smtp.gmail.com',
+  port: 465,
+  secure: true,
+  user: defaultCfg.gmailUser,
+  pass: defaultCfg.gmailPassword,
+});
 
 module.exports = {
   sendOTP,
@@ -258,4 +457,5 @@ module.exports = {
   transporter: defaultTransporter,
   sendOTPViaGmail,
   sendOTPEmail: sendOTPViaGmail,
+  getMailerDiagnostics,
 };

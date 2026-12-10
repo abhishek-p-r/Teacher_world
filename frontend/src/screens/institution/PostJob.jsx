@@ -46,17 +46,18 @@ export default function InstitutionPostJob() {
       const token = getAuthToken()
       if (!token) {
         setError("Authentication required")
+        setLoading(false)
         return
       }
 
-      // Ensure we have latitude/longitude. Try browser geolocation if missing.
+      // Ensure we have latitude/longitude (best effort; backend can geocode or save without coordinates)
       const getPosition = () =>
         new Promise((resolve, reject) => {
           if (!navigator.geolocation) return reject(new Error('Geolocation not supported'))
           navigator.geolocation.getCurrentPosition(
             (pos) => resolve(pos.coords),
             (err) => reject(err),
-            { enableHighAccuracy: true, timeout: 10000 }
+            { enableHighAccuracy: false, timeout: 4000 }
           )
         })
 
@@ -71,7 +72,10 @@ export default function InstitutionPostJob() {
           const results = await res.json()
           if (!results || results.length === 0) return null
           const r = results[0]
-          return { latitude: Number.parseFloat(r.lat), longitude: Number.parseFloat(r.lon) }
+          const lat = Number.parseFloat(r.lat)
+          const lng = Number.parseFloat(r.lon)
+          if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null
+          return { latitude: lat, longitude: lng }
         } catch (e) {
           return null
         }
@@ -79,14 +83,15 @@ export default function InstitutionPostJob() {
 
       const payload = { ...formData }
       // Normalize manual latitude/longitude if provided as strings
-      const hasLat = payload.latitude !== undefined && payload.latitude !== null && payload.latitude !== ''
-      const hasLng = payload.longitude !== undefined && payload.longitude !== null && payload.longitude !== ''
+      const hasLat = payload.latitude !== undefined && payload.latitude !== null && String(payload.latitude).trim() !== ''
+      const hasLng = payload.longitude !== undefined && payload.longitude !== null && String(payload.longitude).trim() !== ''
       if (hasLat) payload.latitude = Number.parseFloat(payload.latitude)
+      else delete payload.latitude
       if (hasLng) payload.longitude = Number.parseFloat(payload.longitude)
+      else delete payload.longitude
 
-      // If we don't have both coordinates yet, try geolocation and geocoding
+      // If we don't have both coordinates yet, try geolocation and geocoding (best effort)
       if (!hasLat || !hasLng) {
-        // Try browser geolocation first
         let coords = null
         try {
           coords = await getPosition()
@@ -94,20 +99,15 @@ export default function InstitutionPostJob() {
           // ignore - try geocode fallback
         }
 
-        if (!coords) {
-          // Attempt to geocode using pinCode/city/state
+        if (coords && Number.isFinite(coords.latitude) && Number.isFinite(coords.longitude)) {
+          payload.latitude = coords.latitude
+          payload.longitude = coords.longitude
+        } else {
           const geo = await geocodeFromAddress(payload.pinCode, payload.city, payload.state)
           if (geo) {
             payload.latitude = geo.latitude
             payload.longitude = geo.longitude
-          } else {
-            setError('Unable to determine location. Please allow location access or provide latitude and longitude.')
-            setLoading(false)
-            return
           }
-        } else {
-          payload.latitude = coords.latitude
-          payload.longitude = coords.longitude
         }
       }
 
@@ -125,9 +125,9 @@ export default function InstitutionPostJob() {
       let response = await doPost(token)
 
       // If token invalid/expired, try refresh once
-      if (response.status === 403) {
+      if (response.status === 401 || response.status === 403) {
         const errorData = await response.json().catch(() => ({}))
-        if ((errorData.message || '').toLowerCase().includes('invalid') || (errorData.message || '').toLowerCase().includes('expired')) {
+        if (response.status === 401 || (errorData.message || '').toLowerCase().includes('invalid') || (errorData.message || '').toLowerCase().includes('expired')) {
           const newToken = await refreshAccessToken()
           if (newToken) {
             response = await doPost(newToken)

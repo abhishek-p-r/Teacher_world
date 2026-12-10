@@ -1,5 +1,6 @@
 const { verifyAccessToken } = require("../config/jwt");
 const InstitutionProfile = require("../models/InstitutionProfile");
+const User = require("../models/User");
 
 const authenticateToken = async (req, res, next) => {
   try {
@@ -80,14 +81,22 @@ const authenticateToken = async (req, res, next) => {
     req.user = decoded;
     console.log("Decoded token:", decoded);
 
-    // If the logged-in user is an institution, fetch institution profile
+    // If the logged-in user is an institution, fetch (or auto-create) institution profile
     if (decoded.role === "institution") {
       try {
-        const profile = await InstitutionProfile.findOne({ userId: decoded.userId });
+        let profile = await InstitutionProfile.findOne({ userId: decoded.userId });
 
         if (!profile) {
-          console.log("No institution profile found for userId:", decoded.userId);
-          return res.status(403).json({ message: "Institution profile not found" });
+          const user = await User.findById(decoded.userId);
+          if (!user) {
+            console.log("No institution user found for userId:", decoded.userId);
+            return res.status(403).json({ message: "Institution profile not found" });
+          }
+          profile = await InstitutionProfile.create({
+            userId: decoded.userId,
+            institutionName: (user.name || "Institution").trim(),
+          });
+          console.log("Auto-created missing institution profile:", profile._id);
         }
 
         req.user.institutionProfileId = profile._id.toString();

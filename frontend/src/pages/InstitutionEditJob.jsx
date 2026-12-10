@@ -8,6 +8,7 @@ import Logo from "../components/Logo"
 import KarnatakaMap from "../components/KarnatakaMap"
 
 import { API_URL } from "../config/api"
+import { getAuthToken, refreshAccessToken } from "../lib/auth"
 
 export default function InstitutionEditJob() {
   const navigate = useNavigate()
@@ -64,7 +65,7 @@ export default function InstitutionEditJob() {
         requirements: Array.isArray(job.requirements) ? job.requirements.join('\n') : job.requirements || "",
         benefits: Array.isArray(job.benefits) ? job.benefits.join('\n') : job.benefits || "",
         experienceRequired: job.experienceRequired || "",
-        jobType: job.jobType || "full-time",
+        jobType: (job.jobType || "full-time").toLowerCase(),
         salaryRange: job.salaryRange || "",
         city: job.city || "",
         state: job.state || "",
@@ -72,7 +73,7 @@ export default function InstitutionEditJob() {
         location: job.location || "",
         startDate: job.startDate ? job.startDate.split('T')[0] : "",
         deadline: job.deadline ? job.deadline.split('T')[0] : "",
-        employmentType: job.employmentType || "full-time",
+        employmentType: (job.employmentType || "full-time").toLowerCase(),
         institutionRating: job.institutionRating || "",
         employeeCount: job.employeeCount || "",
         latitude: job.coordinates?.coordinates?.[1] || "",
@@ -124,8 +125,8 @@ export default function InstitutionEditJob() {
       // Prepare payload and ensure coordinates are present
       const payload = { ...formData }
 
-      const hasLat = payload.latitude !== undefined && payload.latitude !== null && payload.latitude !== ''
-      const hasLng = payload.longitude !== undefined && payload.longitude !== null && payload.longitude !== ''
+      const hasLat = payload.latitude !== undefined && payload.latitude !== null && String(payload.latitude).trim() !== ''
+      const hasLng = payload.longitude !== undefined && payload.longitude !== null && String(payload.longitude).trim() !== ''
 
       // Try browser geolocation if manual coords not provided
       const getPosition = () =>
@@ -134,7 +135,7 @@ export default function InstitutionEditJob() {
           navigator.geolocation.getCurrentPosition(
             (pos) => resolve(pos.coords),
             (err) => reject(err),
-            { enableHighAccuracy: true, timeout: 10000 }
+            { enableHighAccuracy: false, timeout: 4000 }
           )
         })
 
@@ -148,14 +149,19 @@ export default function InstitutionEditJob() {
           const results = await res.json()
           if (!results || results.length === 0) return null
           const r = results[0]
-          return { latitude: Number.parseFloat(r.lat), longitude: Number.parseFloat(r.lon) }
+          const lat = Number.parseFloat(r.lat)
+          const lng = Number.parseFloat(r.lon)
+          if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null
+          return { latitude: lat, longitude: lng }
         } catch (e) {
           return null
         }
       }
 
       if (hasLat) payload.latitude = Number.parseFloat(payload.latitude)
+      else delete payload.latitude
       if (hasLng) payload.longitude = Number.parseFloat(payload.longitude)
+      else delete payload.longitude
 
       if (!hasLat || !hasLng) {
         let coords = null
@@ -165,28 +171,43 @@ export default function InstitutionEditJob() {
           // ignore and try geocode
         }
 
-        if (!coords) {
+        if (coords && Number.isFinite(coords.latitude) && Number.isFinite(coords.longitude)) {
+          payload.latitude = coords.latitude
+          payload.longitude = coords.longitude
+        } else {
           const geo = await geocodeFromAddress(payload.pinCode, payload.city, payload.state)
           if (geo) {
             payload.latitude = geo.latitude
             payload.longitude = geo.longitude
-          } else {
-            setLoading(false)
-            setError('Unable to determine location. Please allow location access or enter latitude and longitude in the form.')
-            return
           }
-        } else {
-          payload.latitude = coords.latitude
-          payload.longitude = coords.longitude
         }
       }
 
-      await axios.put(`${API_URL}/jobs/${id}`, payload, { headers: { Authorization: `Bearer ${token}` } })
+      const activeToken = getAuthToken() || token
+      const updateWithToken = (authToken) =>
+        axios.put(`${API_URL}/jobs/${id}`, payload, { headers: { Authorization: `Bearer ${authToken}` } })
+
+      try {
+        await updateWithToken(activeToken)
+      } catch (updateErr) {
+        const status = updateErr.response?.status
+        if (status === 401 || status === 403) {
+          const refreshed = await refreshAccessToken()
+          if (refreshed) {
+            await updateWithToken(refreshed)
+          } else {
+            throw updateErr
+          }
+        } else {
+          throw updateErr
+        }
+      }
+
       alert("Job updated successfully!")
       navigate("/dashboard/institution")
     } catch (error) {
       console.error("Failed to update job:", error)
-      setError("Failed to update job")
+      setError(error.response?.data?.message || error.message || "Failed to update job")
     } finally {
       setLoading(false)
     }
@@ -362,7 +383,11 @@ export default function InstitutionEditJob() {
                   onChange={(e) => handleChange("jobType", e.target.value)}
                   className="form-control"
                 >
-                  <option value="Teaching">Teaching</option>
+                  <option value="full-time">Full-time</option>
+                  <option value="part-time">Part-time</option>
+                  <option value="contract">Contract</option>
+                  <option value="temporary">Temporary</option>
+                  <option value="teaching">Teaching</option>
                 </select>
               </div>
 
@@ -384,13 +409,13 @@ export default function InstitutionEditJob() {
                   onChange={(e) => handleChange("employmentType", e.target.value)}
                   className="form-control"
                 >
-                  <option value="Full-time">Full-time</option>
-                  <option value="Part-time">Part-time</option>
-                  <option value="Contract">Contract</option>
-                  <option value="Internship">Internship</option>
-                  <option value="Temporary">Temporary</option>
-                  <option value="Freelance">Freelance</option>
-                  <option value="Remote">Remote</option>
+                  <option value="full-time">Full-time</option>
+                  <option value="part-time">Part-time</option>
+                  <option value="contract">Contract</option>
+                  <option value="temporary">Temporary</option>
+                  <option value="internship">Internship</option>
+                  <option value="freelance">Freelance</option>
+                  <option value="remote">Remote</option>
                 </select>
               </div>
 

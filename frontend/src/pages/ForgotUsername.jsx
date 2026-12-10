@@ -3,6 +3,7 @@
 import { Link, useNavigate } from "react-router-dom"
 import { useState } from "react"
 import Logo from "../components/Logo"
+import { API_URL } from "../config/api"
 
 export default function ForgotUsername() {
   const [email, setEmail] = useState("")
@@ -15,17 +16,18 @@ export default function ForgotUsername() {
     e.preventDefault()
     setLoading(true)
     try {
-      const response = await fetch(`${import.meta.env.VITE_API_URL}/auth/forgot-username`, {
+      const normalizedEmail = email.trim().toLowerCase()
+      const response = await fetch(`${API_URL}/auth/forgot-username`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ email: normalizedEmail }),
       })
+      const data = await response.json().catch(() => ({}))
       if (response.ok) {
-        const data = await response.json()
-        setUsername(data.username)
-        setMessage("Username found! Check your email for details.")
+        setUsername(data.username || normalizedEmail)
+        setMessage(data.message || "Username found! Check your email for details.")
       } else {
-        setMessage("Email not found in our system")
+        setMessage(data.message || "Email not found in our system")
       }
     } catch (error) {
       setMessage("Error retrieving username")

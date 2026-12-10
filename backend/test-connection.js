@@ -2,7 +2,10 @@
 
 const mongoose = require("mongoose")
 const nodemailer = require("nodemailer")
-require("dotenv").config()
+const path = require("path")
+const fs = require("fs")
+const envPath = path.join(__dirname, ".env")
+require("dotenv").config(fs.existsSync(envPath) ? { path: envPath } : undefined)
 
 async function testConnections() {
   console.log("\n🧪 Testing TeacherWorld Connections...\n")

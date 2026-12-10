@@ -22,25 +22,17 @@ router.get('/token', (req, res) => {
   }
 })
 
-// Test email delivery endpoint (diagnose Brevo API and Gmail SMTP in production)
+// Test email delivery endpoint (diagnose configured transactional APIs and SMTP in production/local)
 router.get('/test-email', async (req, res) => {
   try {
-    const to = req.query.to || 'a35406332@gmail.com'
-    const brevoKeyConfigured = !!(process.env.BREVO_API_KEY && process.env.BREVO_API_KEY.trim())
-    const gmailUserConfigured = !!(process.env.GMAIL_USER && process.env.GMAIL_USER.trim())
-    const gmailPassConfigured = !!(process.env.GMAIL_PASSWORD && process.env.GMAIL_PASSWORD.trim())
-
-    const { sendOTPViaGmail } = require('../config/mailer')
+    const { sendOTPViaGmail, getMailerDiagnostics } = require('../config/mailer')
+    const diagnostics = getMailerDiagnostics()
+    const to = req.query.to || diagnostics.senderEmail || 'a35406332@gmail.com'
     const result = await sendOTPViaGmail(to, '999888')
-    res.json({
-      success: true,
+    res.status(result.success ? 200 : 502).json({
+      success: Boolean(result.success),
       to,
-      diagnostics: {
-        brevoApiKeyConfigured: brevoKeyConfigured,
-        brevoSenderEmail: process.env.BREVO_SENDER_EMAIL || process.env.GMAIL_USER || 'a35406332@gmail.com',
-        gmailUserConfigured,
-        gmailPassConfigured
-      },
+      diagnostics,
       result
     })
   } catch (err) {
